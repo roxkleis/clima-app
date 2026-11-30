@@ -865,6 +865,8 @@ function renderDaily(items,saved){
   const tempRange = Math.max(6, allMax - allMin);
   const availableHeight = 78;
   const topOffset = 26;
+  const wetDays = daysData.filter(day => day.precip >= 0.1);
+  const rainScaleMax = Math.max(10, ...wetDays.map(day => day.precip));
 
   for(const d of daysData){
     const yMax = Number.isFinite(d.max)
@@ -897,7 +899,10 @@ function renderDaily(items,saved){
         <div class="temp-val-min" style="top:${Math.round(yMin)}px;">${formatTemperature(d.min)}</div>
       </div>
       <div class="precip-wrap">
-        ${isWet ? '<div class="precip-bar-indicator" aria-hidden="true"></div>' : ''}
+        ${wetDays.length ? `
+          <div class="precip-track" aria-hidden="true">
+            ${isWet ? `<div class="precip-bar-indicator" style="height:${d.precip / rainScaleMax * 100}%"></div>` : ''}
+          </div>` : ''}
         <div class="precip ${isWet ? 'wet' : ''}">${precipText}</div>
       </div>
       <img class="day-icon" src="${weatherIconSrc(d.ico)}" alt="${d.desc}">
