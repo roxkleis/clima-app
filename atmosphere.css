@@ -76,7 +76,14 @@ body{position:relative;background:linear-gradient(180deg,#142f50,var(--base) 570
 .hero[aria-busy="true"] .temperature::after{content:"";position:absolute;inset:10% 3% 9% 0;border-radius:16px;background:#b5d7fd33;animation:weather-loading 1.4s ease-in-out infinite alternate}
 @keyframes weather-loading{to{opacity:.46}}
 .temperature sup{font-size:.39em;margin-left:.1em;line-height:1.05}
-.hero .temperature-hot{text-shadow:0 0 20px #f44c3b80;color:#fff6ed}
+.hero .temperature-hot{
+  color:#ff5059;
+  text-shadow:
+    0 1px 2px #4d0713,
+    0 0 .09em #ff293c,
+    0 0 .24em #ff142bc9,
+    0 0 .4em #ea092475;
+}
 .hero .temperature-cold{text-shadow:0 0 20px #3299e880;color:#def7ff}
 .hero .condition{color:var(--text);font-size:clamp(19px,4.8vw,32px);font-weight:650;letter-spacing:-.02em;line-height:1.05}
 .hero .feels{color:#dbeafe;font-size:clamp(12px,2.2vw,16px)}
