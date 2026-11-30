@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="styles.css?v=16">
   <link rel="stylesheet" href="observation-ui.css?v=1">
   <link rel="stylesheet" href="gemini-ui.css?v=2">
-  <link rel="stylesheet" href="atmosphere.css?v=3">
+  <link rel="stylesheet" href="atmosphere.css?v=4">
   <title>Clima by richardspulgar</title>
 </head>
 <body>
@@ -69,9 +69,26 @@
     </dl>
   </section>
 
-  <div class="card rain-banner" id="rainBanner">
+  <div class="card rain-banner" id="rainBanner" data-state="neutral">
     <span class="ui-icon icon-rain" aria-hidden="true"></span>
-    <div class="rain-outlook" id="rainOutlook" role="status">Consultando próxima lluvia…</div>
+    <div class="rain-banner-body">
+      <div class="rain-outlook" id="rainOutlook" role="status">Consultando próxima lluvia…</div>
+      <div class="rain-intensity" id="rainIntensity" hidden>
+        <div class="rain-intensity-head">
+          <span>Intensidad estimada</span>
+          <strong id="rainIntensityBadge" class="rain-intensity-badge">—</strong>
+        </div>
+        <div class="rain-intensity-meta">
+          <strong id="rainIntensityMm">—</strong>
+          <small id="rainIntensityConsensus">—</small>
+        </div>
+        <div class="rain-intensity-meter" id="rainIntensityMeter" role="meter" aria-label="Precipitación prevista por hora" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0">
+          <div class="rain-intensity-fill" id="rainIntensityFill"></div>
+        </div>
+        <div class="rain-intensity-scale"><span>0</span><span id="rainIntensityScale">40 mm/h</span></div>
+        <p class="rain-intensity-note">Escala orientativa · No es una alerta oficial del SMN</p>
+      </div>
+    </div>
   </div>
   <section class="card gemini-card smn-alerts" aria-labelledby="smnAlertsTitle">
     <div class="gemini-card-head">
@@ -211,7 +228,7 @@
   </form>
 </dialog>
 
-<script src="app.js?v=37"></script>
+<script src="app.js?v=38"></script>
 <script src="observation-ui.js?v=1"></script>
 <script src="gemini-ui.js?v=6"></script>
 </body>

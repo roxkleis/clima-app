@@ -471,6 +471,37 @@ const RAIN_HOUR = 3600000;
 const RAIN_CODES = new Set([51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99]);
 const SNOW_CODES = new Set([71,73,75,77,85,86]);
 
+const RAIN_INTENSITY_LEVELS = [
+  {max:2, label:'Muy débil', key:'very-light'},
+  {max:5, label:'Débil', key:'light'},
+  {max:10, label:'Moderada', key:'moderate'},
+  {max:20, label:'Fuerte', key:'strong'},
+  {max:40, label:'Muy fuerte', key:'very-strong'},
+  {max:Infinity, label:'Torrencial', key:'torrential'}
+];
+
+// Umbrales visuales orientativos expresados en mm/h, no alertas oficiales.
+function rainIntensityLevel(mm){
+  if(!Number.isFinite(mm) || mm < 0) return null;
+  return RAIN_INTENSITY_LEVELS.find(level => mm < level.max);
+}
+
+// Los acumulados diarios NO se comparan con los umbrales horarios.
+function dailyPrecipLevel(mm){
+  if(!Number.isFinite(mm) || mm <= 0) return 'none';
+  if(mm < 10) return 'light';
+  if(mm < 25) return 'moderate';
+  if(mm < 50) return 'strong';
+  return 'very-strong';
+}
+
+// Escala en mm estable para lluvias habituales, ampliable ante eventos extremos.
+function rainChartScale(amounts, minimum){
+  const valid=amounts.filter(value=>Number.isFinite(value) && value>=0);
+  return Math.ceil(Math.max(minimum,...valid)/10)*10;
+}
+
+
 function rainVote(amount, code, temperature, isSmn){
   if(!Number.isFinite(amount) || amount < 0) return null;
   if(amount < 0.1) return false;
@@ -501,31 +532,76 @@ function rainSeries({key,data}){
   return series;
 }
 
-function rainOutlook(items, now = Date.now()){
-  const series = items.map(rainSeries);
+function rainOutlookDetails(items, now = Date.now()){
+  const series = items.map(item=>({
+    votes:rainSeries(item),
+    hours:forecastHourSeries([item])[0]
+  }));
   const cutoff = now + 24 * RAIN_HOUR;
-  const anchor = series.find(model => model.size)?.keys().next().value ?? 0;
+  const anchor = series.find(model => model.votes.size)?.votes.keys().next().value ?? 0;
   const firstEnd = anchor + (Math.floor((now - anchor) / RAIN_HOUR) + 1) * RAIN_HOUR;
   let fullyDry = true;
   let hasRainSignal = false;
-  // Each amount belongs to the hour ending at its timestamp.
+
+  // Cada valor representa los milímetros caídos en la hora que termina en 'end'.
   for(let end = firstEnd; end - RAIN_HOUR < cutoff; end += RAIN_HOUR){
-    const votes = series.map(model => model.get(end));
+    const votes = series.map(model => model.votes.get(end));
     const wet = votes.filter(vote => vote === true).length;
     const dry = votes.filter(vote => vote === false).length;
     const midpoint = end - RAIN_HOUR / 2;
     if(wet >= 2 && wet > dry && midpoint < cutoff){
       const hours = Math.round((midpoint - now) / RAIN_HOUR);
-      if(hours < 1) return 'Lluvia probable en la próxima hora';
-      if(hours === 1) return 'Lluvia probable en aproximadamente 1 hora';
-      return 'Lluvia probable en aproximadamente ' + hours + ' horas';
+      const text = hours < 1 ? 'Lluvia probable en la próxima hora'
+        : hours === 1 ? 'Lluvia probable en aproximadamente 1 hora'
+        : 'Lluvia probable en aproximadamente ' + hours + ' horas';
+      const wetModels = series.filter(model => model.votes.get(end) === true);
+      const mm = median(wetModels.map(model => model.hours.get(end)?.precip)
+        .filter(value => Number.isFinite(value) && value >= 0));
+      return {
+        text,
+        mm: Number.isFinite(mm) ? mm : null,
+        agreeingModels: wetModels.length,
+        reportingModels: wet + dry
+      };
     }
     if(wet > 0) hasRainSignal = true;
-    if(dry < 2 || wet > 0 || votes.includes(null)) fullyDry = false;
+    if(dry < 2 || wet > 0) fullyDry = false;
   }
-  if(fullyDry) return 'No hay lluvias previstas en las próximas 24 horas';
-  if(hasRainSignal) return 'Posible lluvia en las próximas 24 horas, sin consenso sobre el horario';
-  return 'Pronóstico de lluvia incierto para las próximas 24 horas';
+  if(fullyDry) return {text:'No hay lluvias previstas en las próximas 24 horas'};
+  if(hasRainSignal) return {text:'Posible lluvia en las próximas 24 horas, sin consenso sobre el horario'};
+  return {text:'Pronóstico de lluvia incierto para las próximas 24 horas'};
+}
+
+function rainOutlook(items, now = Date.now()){
+  return rainOutlookDetails(items,now).text;
+}
+
+function resetRainIntensity(){
+  const widget=$('rainIntensity');
+  if(widget) widget.hidden=true;
+  $('rainBanner').removeAttribute('data-intensity');
+}
+
+function renderRainIntensity(outlook){
+  const widget=$('rainIntensity');
+  const level=rainIntensityLevel(outlook.mm);
+  if(!level || !Number.isFinite(outlook.agreeingModels)){
+    resetRainIntensity();
+    return;
+  }
+  const scale=rainChartScale([outlook.mm],40);
+  const meter=$('rainIntensityMeter');
+  $('rainBanner').dataset.intensity=level.key;
+  widget.hidden=false;
+  $('rainIntensityBadge').textContent=level.label;
+  $('rainIntensityMm').textContent=outlook.mm.toFixed(1)+' mm/h';
+  $('rainIntensityConsensus').textContent=outlook.agreeingModels+' de '+outlook.reportingModels+' modelos coinciden';
+  $('rainIntensityFill').style.width=(Math.min(100,outlook.mm/scale*100)).toFixed(1)+'%';
+  $('rainIntensityScale').textContent=scale+' mm/h';
+  meter.setAttribute('aria-valuemin','0');
+  meter.setAttribute('aria-valuemax',String(scale));
+  meter.setAttribute('aria-valuenow',String(Math.round(outlook.mm*10)/10));
+  meter.setAttribute('aria-valuetext',level.label+', '+outlook.mm.toFixed(1)+' milímetros por hora');
 }
 
 function renderTemperature(element, value){
@@ -558,9 +634,10 @@ function renderMain(items,position,placeName=null,observation=null,{saved=false,
   weatherMotion.hidden=false;
   weatherMotion.dataset.effect=weatherEffects[icon] || '';
   els.condition.textContent=condition;
-  const rainStatus=rainOutlook(items,now);
-  $('rainBanner').dataset.state=rainStatus.startsWith('No hay') ? 'dry' : rainStatus.startsWith('Lluvia probable') ? 'wet' : 'watch';
-  els.rainOutlook.textContent=saved ? `Al guardar: ${rainStatus}` : rainStatus;
+  const rainStatus=rainOutlookDetails(items,now);
+  $('rainBanner').dataset.state=rainStatus.text.startsWith('No hay') ? 'dry' : rainStatus.text.startsWith('Lluvia probable') ? 'wet' : 'watch';
+  els.rainOutlook.textContent=saved ? 'Al guardar: '+rainStatus.text : rainStatus.text;
+  renderRainIntensity(rainStatus);
   els.todayMax.closest('dl')?.setAttribute('aria-label',saved
     ? 'Temperaturas en el pronóstico guardado' : 'Temperaturas pronosticadas para hoy');
   // AHORA: observación meteorológica real de la estación SMN más cercana.
@@ -699,7 +776,7 @@ function renderHourly(items,lat,lon,now,saved){
   const min = Math.min(...temperatures);
   const max = Math.max(...temperatures);
   const range = Math.max(8,max-min);
-  const rainMax = Math.max(5,...hours.map(hour => hour.precip ?? 0));
+  const rainMax = rainChartScale(hours.map(hour=>hour.precip),40);
   const plotHeight = 112;
   const points = hours.map(hour => Number.isFinite(hour.temp)
     ? 64 - (hour.temp - (min+max)/2) * 64 / range
@@ -715,9 +792,10 @@ function renderHourly(items,lat,lon,now,saved){
       : null;
     const column = document.createElement('div');
     column.className = index === 0 && !saved ? 'hour now' : 'hour';
+    column.dataset.rainLevel=rainIntensityLevel(hour.precip)?.key || 'none';
     column.innerHTML = `
       <div class="hour-plot">
-        <div class="hour-water" aria-hidden="true" style="height:${(hour.precip ?? 0)/rainMax*80}%"></div>
+        <div class="hour-water" aria-hidden="true" style="height:${Math.max(0,Math.min(100,(hour.precip ?? 0)/rainMax*100)).toFixed(1)}%"></div>
         <div class="temp" style="top:${y ?? 64}px">${y === null ? '—' : Math.round(hour.temp)+'°'}</div>
       </div>
       <div class="time">${index === 0 && !saved ? 'Ahora' : clock.format(hour.time)}</div>
@@ -879,7 +957,7 @@ function renderDaily(items,saved){
   const availableHeight = 78;
   const topOffset = 26;
   const wetDays = daysData.filter(day => day.precip >= 0.1);
-  const rainScaleMax = Math.max(10, ...wetDays.map(day => day.precip));
+  const rainScaleMax = rainChartScale(wetDays.map(day=>day.precip),50);
 
   for(const d of daysData){
     const yMax = Number.isFinite(d.max)
@@ -903,6 +981,7 @@ function renderDaily(items,saved){
     const col = document.createElement('div');
     col.className = d.index === 0 && !saved ? 'day-col today' : 'day-col';
     if(Number.isFinite(d.max) && d.max <= 5) col.dataset.thermal='cold';
+    col.dataset.rainLevel=dailyPrecipLevel(d.precip);
     col.setAttribute('aria-label', `${dayTitle}: Máx ${formatTemperature(d.max)}, Mín ${formatTemperature(d.min)}, ${d.desc}, precipitación ${precipText}`);
 
     col.innerHTML = `
@@ -914,7 +993,7 @@ function renderDaily(items,saved){
       <div class="precip-wrap">
         ${wetDays.length ? `
           <div class="precip-track" aria-hidden="true">
-            ${isWet ? `<div class="precip-bar-indicator" style="height:${d.precip / rainScaleMax * 100}%"></div>` : ''}
+            ${isWet ? `<div class="precip-bar-indicator" style="height:${Math.max(0,Math.min(100,d.precip / rainScaleMax * 100)).toFixed(1)}%"></div>` : ''}
           </div>` : ''}
         <div class="precip ${isWet ? 'wet' : ''}">${precipText}</div>
       </div>
@@ -928,6 +1007,7 @@ function renderDaily(items,saved){
 }
 
 function showGpsError(error){
+  resetRainIntensity();
   els.status.textContent='GPS';
   els.rainOutlook.textContent='Pronóstico de lluvia sin ubicación confirmada';
   displayLocation('Ubicación sin confirmar');
@@ -1026,6 +1106,7 @@ async function showSavedWeather(requestId,place,position=null){
 }
 
 function clearWeatherValues(){
+  resetRainIntensity();
   hourlyResizeObserver?.disconnect();
   ['wind','pressure','visibility','cloud','solar'].forEach(name=>displayMetric(name,''));
   weatherMotion.hidden=true;
@@ -1167,6 +1248,7 @@ async function loadWeather(){
   const place=selectedLocation;
   els.status.textContent='BUSCANDO';
   $('rainBanner').dataset.state='neutral';
+  resetRainIntensity();
   els.rainOutlook.textContent='Consultando próxima lluvia…';
   els.observation.hidden=true;
   setMessage('Obteniendo ubicación…');
