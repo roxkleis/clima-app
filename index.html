@@ -9,7 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.json?v=3">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <link rel="stylesheet" href="observation-ui.css?v=1">
   <link rel="stylesheet" href="gemini-ui.css?v=2">
   <link rel="stylesheet" href="atmosphere.css?v=3">
@@ -127,9 +127,10 @@
   <section class="section">
     <div class="section-title">
       <h2><span class="ui-icon icon-clock" aria-hidden="true"></span> Próximas horas</h2>
-      <span>6 horas</span>
+      <span>24 horas</span>
     </div>
-    <div id="hourly" class="hourly"></div>
+    <div id="hourly" class="hourly" role="region" aria-label="Pronóstico por hora" tabindex="0"></div>
+    <input id="hourlyScroll" class="hourly-scroll" type="range" min="0" max="1000" value="0" aria-label="Recorrer las próximas 24 horas" aria-controls="hourly" hidden>
   </section>
 
   <section id="geminiLifestyle" class="card gemini-card" aria-labelledby="geminiLifestyleTitle" hidden>
@@ -210,7 +211,7 @@
   </form>
 </dialog>
 
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 <script src="observation-ui.js?v=1"></script>
 <script src="gemini-ui.js?v=6"></script>
 </body>

@@ -661,7 +661,7 @@ function hourlyForecast(items, now = Date.now()){
   const anchor = series.flatMap(model => [...model.keys()]).find(Number.isFinite);
   if(anchor === undefined) return [];
   const start = anchor + Math.round((now - anchor) / RAIN_HOUR) * RAIN_HOUR;
-  return Array.from({length:6}, (_, offset) => {
+  return Array.from({length:24}, (_, offset) => {
     const time = start + offset * RAIN_HOUR;
     const hourlySnaps = series.map(model => model.get(time)).filter(Boolean);
     const hc=consensusFor(hourlySnaps);
@@ -676,10 +676,22 @@ function hourlyForecast(items, now = Date.now()){
 }
 
 let hourlyResizeObserver;
+const hourlyScroll = $('hourlyScroll');
+hourlyScroll.addEventListener('input', () => {
+  els.hourly.scrollLeft = (els.hourly.scrollWidth - els.hourly.clientWidth) * hourlyScroll.valueAsNumber / Number(hourlyScroll.max);
+});
+els.hourly.addEventListener('scroll', () => {
+  const distance = els.hourly.scrollWidth - els.hourly.clientWidth;
+  hourlyScroll.value = distance > 0 ? Math.round(els.hourly.scrollLeft / distance * Number(hourlyScroll.max)) : 0;
+}, {passive:true});
+
 function renderHourly(items,lat,lon,now,saved){
   hourlyResizeObserver?.disconnect();
   const hours = hourlyForecast(items,now);
   els.hourly.replaceChildren();
+  els.hourly.scrollLeft = 0;
+  hourlyScroll.value = 0;
+  hourlyScroll.hidden = !hours.length;
   if(!hours.length) return;
   const timezone = items.find(item => item.key !== 'smn')?.data.timezone;
   const clock = new Intl.DateTimeFormat('es-AR',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hour12:false});
@@ -695,6 +707,7 @@ function renderHourly(items,lat,lon,now,saved){
 
   const chart = document.createElement('div');
   chart.className = 'hourly-chart';
+  chart.style.setProperty('--hours', hours.length);
   for(const [index,hour] of hours.entries()){
     const y = points[index];
     const condition = Number.isFinite(hour.code)
@@ -723,7 +736,7 @@ function renderHourly(items,lat,lon,now,saved){
   function draw(){
     const width = chart.clientWidth;
     if(!width) return;
-    const scale = window.devicePixelRatio || 1;
+    const scale = Math.min(window.devicePixelRatio || 1, 4096 / width);
     canvas.width = Math.round(width*scale);
     canvas.height = Math.round(plotHeight*scale);
     const ctx = canvas.getContext('2d');
@@ -1027,6 +1040,7 @@ function clearWeatherValues(){
   els.consensusBadge.classList.remove('warn','split');
   els.modelCards.replaceChildren();
   els.hourly.replaceChildren();
+  hourlyScroll.hidden = true;
   els.daily.replaceChildren();
 }
 

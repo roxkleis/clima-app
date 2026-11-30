@@ -97,8 +97,9 @@ body{min-height:100vh;background:radial-gradient(circle at 50% -5%,#16466a 0,#08
 .grid-icon span{background:#789cb4;border-radius:2px}
 .section-title .badge{font-size:11px;color:#8daec4;background:#09263a;padding:3px 9px;border-radius:99px;border:1px solid #1a425c}
 
-.hourly{overflow-x:auto}
-.hourly-chart{position:relative;display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));min-width:276px;border-radius:14px;background:#0a2234;box-shadow:inset 0 0 0 1px #21465c}
+.hourly{overflow-x:auto;scrollbar-width:none;border-radius:14px}
+.hourly-scroll{width:100%;height:26px;margin:4px 0 0;accent-color:#70cfff;cursor:pointer}
+.hourly-chart{position:relative;display:grid;grid-template-columns:repeat(var(--hours),minmax(0,1fr));width:calc(100% * var(--hours) / 6);border-radius:14px;background:#0a2234;box-shadow:inset 0 0 0 1px #21465c}
 .hour{min-width:0;text-align:center;padding-bottom:10px}
 .hour:nth-child(even){background:#ffffff04}
 .hour.now{border-radius:14px 0 0 14px;background:#0d2d45}
