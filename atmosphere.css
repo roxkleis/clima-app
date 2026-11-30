@@ -176,3 +176,35 @@ body{position:relative;background:linear-gradient(180deg,#142f50,var(--base) 570
 @media(min-width:700px){.hero{margin-top:17px;padding-inline:30px}.hero-range{grid-column:2;justify-self:center}.metrics{gap:12px}.day-col{flex-basis:82px}}
 @media(max-width:360px){.coords{grid-template-columns:repeat(2,minmax(0,1fr))}.smn-alerts .gemini-card-head{row-gap:7px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+
+/* Lluvia: intensidad horaria estimada y escalas visuales consistentes. */
+.rain-banner{align-items:flex-start}
+.rain-banner>.ui-icon{flex:none;margin-top:2px}
+.rain-banner-body{flex:1;min-width:0}
+.rain-intensity[hidden]{display:none!important}
+.rain-intensity{margin-top:12px;padding-top:11px;border-top:1px solid #a2c0dd38}
+.rain-intensity-head,.rain-intensity-meta,.rain-intensity-scale{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rain-intensity-head{font-size:12px;color:#bcd7e9}
+.rain-intensity-badge{padding:4px 9px;border-radius:999px;background:#55bdeb30;color:#aee5ff;font-size:12px;white-space:nowrap}
+.rain-intensity-meta{margin:9px 0 7px;flex-wrap:wrap}
+.rain-intensity-meta strong{font-size:17px;color:#f4f9ff;font-variant-numeric:tabular-nums}
+.rain-intensity-meta small{font-size:11px;color:#afcde1}
+.rain-intensity-meter{height:11px;overflow:hidden;border:1px solid #91b7d858;background:linear-gradient(90deg,#378fce22,#f5be652b,#f36f6c36);border-radius:999px}
+.rain-intensity-fill{height:100%;width:0;background:linear-gradient(90deg,#6dd8ff,#3d9cdb);border-radius:999px;transition:width .35s ease}
+.rain-intensity-scale{margin-top:4px;font-size:10px;font-variant-numeric:tabular-nums;color:#a9c9df}
+.rain-intensity-note{margin:6px 0 0;font-size:10px;line-height:1.35;color:#a8c2d4}
+.rain-banner[data-intensity="moderate"] .rain-intensity-badge{background:#f3bd4d35;color:#ffe3a7}
+.rain-banner[data-intensity="strong"] .rain-intensity-badge{background:#f28b413b;color:#ffd1a3}
+.rain-banner:is([data-intensity="very-strong"],[data-intensity="torrential"]) .rain-intensity-badge{background:#f26a6a35;color:#ffbbbd}
+.rain-banner[data-intensity="moderate"] .rain-intensity-fill{background:linear-gradient(90deg,#6dd8ff,#f3bd4d)}
+.rain-banner[data-intensity="strong"] .rain-intensity-fill{background:linear-gradient(90deg,#f3bd4d,#f28b41)}
+.rain-banner:is([data-intensity="very-strong"],[data-intensity="torrential"]) .rain-intensity-fill{background:linear-gradient(90deg,#f28b41,#eb4f64)}
+/* Las alturas son lineales dentro de su escala: 40+ mm/h y 50+ mm/día. */
+.hour[data-rain-level="moderate"] .hour-water,.day-col[data-rain-level="moderate"] .precip-bar-indicator{background:linear-gradient(#f8d17a,#df9e32)}
+.hour[data-rain-level="strong"] .hour-water,.day-col[data-rain-level="strong"] .precip-bar-indicator{background:linear-gradient(#ffb178,#d96b35)}
+.hour:is([data-rain-level="very-strong"],[data-rain-level="torrential"]) .hour-water,
+.day-col[data-rain-level="very-strong"] .precip-bar-indicator{background:linear-gradient(#ff8c91,#d84561)}
+.precip-track{border-bottom:1px solid #83b8df40}
+.precip-bar-indicator{box-shadow:0 0 9px #4abaf23b;transition:height .3s ease}
+@media(prefers-reduced-motion:reduce){.rain-intensity-fill,.precip-bar-indicator{transition:none}}
