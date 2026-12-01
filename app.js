@@ -551,9 +551,13 @@ function rainOutlookDetails(items, now = Date.now()){
     const midpoint = end - RAIN_HOUR / 2;
     if(wet >= 2 && wet > dry && midpoint < cutoff){
       const hours = Math.round((midpoint - now) / RAIN_HOUR);
-      const text = hours < 1 ? 'Lluvia probable en la próxima hora'
+      const approximateTime = new Intl.DateTimeFormat('es-AR',{
+        hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+      }).format(new Date(midpoint));
+      const text = (hours < 1 ? 'Lluvia probable en la próxima hora'
         : hours === 1 ? 'Lluvia probable en aproximadamente 1 hora'
-        : 'Lluvia probable en aproximadamente ' + hours + ' horas';
+        : 'Lluvia probable en aproximadamente ' + hours + ' horas')
+        + ' (' + approximateTime + ' h)';
       const wetModels = series.filter(model => model.votes.get(end) === true);
       const mm = median(wetModels.map(model => model.hours.get(end)?.precip)
         .filter(value => Number.isFinite(value) && value >= 0));
