@@ -1,0 +1,45 @@
+# 04 — Historial y decisiones del proyecto
+
+## Octubre de 2026 — Origen de Clima
+
+- Se planteó una aplicación meteorológica gratuita e instalable en Android, que tome GPS y presente condiciones actuales, humedad, sensación térmica, lluvia, próximas horas y siete días.
+- Se eligió comparar SMN/WRF Argentina, ECMWF, GFS e ICON, enfatizando consenso y diferencias entre modelos.
+- Se desplegó como PWA en GitHub Pages.
+- Se revisó la instalación: primero no aparecía la opción; después se confirmó que el botón de instalar funcionaba.
+- Se personalizó el icono/logo y se discutió un defecto de interpretación en el “consenso dividido 2/2” cuando cada modelo podía tener un valor distinto.
+- Se pidió mostrar coordenadas reales, centro de grilla y distancia respecto de la ubicación consultada. La exposición completa de puntos de grilla por modelo quedó sin confirmación de implementación.
+
+## Noviembre de 2026 — Avisos y próxima lluvia
+
+- El 12/11 se comprobó una notificación Web Push Android con icono personalizado, informando temperaturas nocturnas para San Miguel.
+- El usuario confirmó que la notificación llegó automáticamente, con la PWA sin abrir.
+- Se pidió un aviso textual de próxima lluvia para la ubicación actual, en una ventana de 24 h, con mensaje claro si no se prevé lluvia y aviso aproximado si hay coincidencia de modelos. La lógica actual está en rainOutlookDetails.
+- Se distinguió la intensidad en mm/h del riesgo de inundación: no existe umbral universal de mm que equivalga a alerta oficial.
+- El 30/11 se implementaron dos mejoras en el repositorio: indicador de intensidad (nivel, mm/h y votos) y barras de precipitación proporcionales con escalas diferenciadas para horas y días.
+- PR documentado: https://github.com/roxkleis/clima-app/pull/3, fusionado a main con commit a652dcc5e2d7dca128d1e8384e5d8224544496f5.
+- Tras el merge, se corroboró que Pages entregaba el nuevo HTML usando una URL con parámetro de consulta (la URL simple inicialmente entregó versión anterior por caché).
+
+## Diciembre de 2026 — Hora de ocurrencia
+
+- El 01/12 se solicitó extender “Lluvia probable en aproximadamente 6 horas” con hora visible entre paréntesis, por ejemplo “(13:00 h)”.
+- Se implementó cálculo a partir del punto medio del intervalo horario y formateo local de 24 h.
+- Archivos actualizados: app.js, index.html y sw.js (versionado de recursos y caché). Último commit de aquella publicación: 5b273c10140f5ab809b9a75d2cb92fb6345b8817.
+- Se realizó validación sintáctica de JavaScript y caso de formato “13:00” para Buenos Aires. No se registró una prueba visual posterior en el dispositivo para ese cambio.
+- El 25/12 se elaboró este dossier para continuidad, contrastando los archivos presentes en main con el historial del proyecto.
+
+## Decisiones relevantes
+
+1. La UI debe priorizar lectura rápida, pero permitir comparar modelos.
+2. La observación SMN real se prefiere para condición actual si es reciente; el pronóstico continúa basado en modelos.
+3. “Mayoría” debe explicarse según votos disponibles y faltantes, evitando certeza ficticia.
+4. Intensidad prevista y alerta oficial son conceptos separados.
+5. Los mm por hora y mm por día se muestran con escalas distintas.
+6. La hora prevista de lluvia es aproximada, no compromiso de minuto exacto.
+7. PWA offline y notificaciones forman parte del producto, por lo que cambios de cache y Service Worker se tratan como parte de cada entrega.
+
+## Qué no afirmar
+
+- No indicar que GPS→centro de grilla y distancia por cada modelo está terminado sin revisar interfaz y fuentes.
+- No asegurar funcionamiento Push con navegador totalmente detenido o tras reinicio sin una prueba.
+- No asumir que el Worker/backend se despliega automáticamente cuando se cambia main en GitHub.
+- No asumir alertas de inundación oficiales a partir de una intensidad visual.
