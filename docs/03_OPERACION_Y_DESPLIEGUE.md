@@ -24,12 +24,32 @@ El frontend es estático. No se encontró package.json en la raíz al revisar la
 
 **Importante:** el merge de GitHub no equivale por sí solo a una verificación de la publicación. Confirmar con la URL pública; si hay caché, usar una URL con parámetro de versión para diagnóstico.
 
+## Despliegue del Worker: automático desde main
+
+**El Worker se despliega automáticamente.** El workflow `.github/workflows/deploy-worker.yml` (“Deploy SMN Worker”) ejecuta `wrangler deploy` con `cloudflare/wrangler-action@v4` en el directorio `worker/` cada vez que llega a `main` un push que modifica:
+
+- cualquier archivo bajo `worker/**` (código, `wrangler.toml`, migraciones), o
+- el propio `.github/workflows/deploy-worker.yml`.
+
+También puede lanzarse a mano desde GitHub Actions (`workflow_dispatch`). Usa los secretos de repositorio `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`.
+
+Consecuencias operativas:
+
+- **Fusionar a main un cambio en `worker/` equivale a publicarlo en producción**, sin otro paso manual. Tratar cada PR que toque `worker/` como un despliegue: revisar el diff completo, validar sintaxis y pedir aprobación antes de fusionar.
+- Un cambio en `[vars]`, `[triggers]` (cron) o bindings de `worker/wrangler.toml` también se publica con el merge.
+- El workflow **no** aplica migraciones D1 ni crea o modifica secretos (`GEMINI_API_KEY`, claves VAPID privadas). Si un cambio de código depende de una migración nueva o de un secreto, aplicar la migración o configurar el secreto **antes** de fusionar, o el Worker nuevo puede fallar en producción.
+- Cambios solo de frontend o de `docs/` no disparan este workflow; sí disparan la publicación de GitHub Pages.
+- Después del merge, verificar en la pestaña Actions que “Deploy SMN Worker” terminó en *success* y probar los endpoints afectados. Un workflow fallido deja en producción la versión anterior del Worker.
+- Si alguna vez se despliega a mano con `wrangler deploy` desde otra copia, la versión en Cloudflare puede diferir de main hasta el siguiente push que toque `worker/`.
+
+Estado observado el 2026-12-25 por la API pública de GitHub: 33 ejecuciones registradas (26 correctas, 4 fallidas); la última, correcta, corresponde al commit e5c66f9 del 25/11/2026. Ningún commit posterior tocó `worker/`. No se verificó desde Cloudflare si hubo despliegues manuales.
+
 ## Worker y persistencia
 
-- Antes de desplegar el Worker, verificar bindings de Cloudflare R2 (SMN_DATA) y D1 (DB), crons, permisos, y secretos necesarios.
+- Antes de fusionar a main un cambio en `worker/` (es decir, antes de desplegarlo), verificar bindings de Cloudflare R2 (SMN_DATA) y D1 (DB), crons, permisos, y secretos necesarios.
 - El README histórico menciona migraciones de D1, incluida 0003_gemini_quota_cache.sql y 0004_smn_cap_index.sql, y una ALTER para night_minimum. Confirmar esquema real y migraciones aplicadas; no repetir ciegamente.
 - No registrar suscripciones Web Push, endpoints privados, claves VAPID privadas, token de Gemini ni datos sensibles de usuarios.
-- Confirmar que la fuente de datos WRF sigue actualizándose: el Worker lee forecast.bin y metadata.json, pero su pipeline de carga puede estar en otro archivo o servicio.
+- Confirmar que la fuente de datos WRF sigue actualizándose. El Worker lee smn/forecast.bin y smn/metadata.json desde R2; los genera el workflow `.github/workflows/smn-wrf.yml` (“SMN WRF 4km -> R2”), que ejecuta `scripts/preprocess_smn_wrf.py` con los secretos `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` y `R2_BUCKET`. Está programado a los :17 de cada hora, pero GitHub demora o agrupa los cron: el 2026-12-25 se observaron ejecuciones a las 09:08, 16:39 y 21:58 UTC. GitHub además desactiva los workflows programados tras 60 días sin actividad en el repositorio.
 - Revisar observabilidad del Worker en Cloudflare, respuestas 4xx/5xx y resultados de cron.
 
 ## Checklist de diagnóstico

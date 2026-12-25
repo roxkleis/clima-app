@@ -22,9 +22,9 @@ Lista priorizada para retomar tareas. Los elementos “por validar” pueden exi
 ## Prioridad media: operaciones y observabilidad
 
 - [ ] **Tests automáticos** para rainOutlookDetails, rainVote, consensusFor, escalas, timezone y manejo de ausencias.
-- [ ] **Proceso de despliegue** documentado con CI/Pages y verificación posterior automática.
+- [ ] **Proceso de despliegue** documentado con CI/Pages y verificación posterior automática. Avance 25/12: el despliegue automático del Worker y la carga WRF quedaron documentados en 03; falta la verificación posterior automática y evaluar si conviene exigir aprobación (por ejemplo, un *environment* protegido) antes de desplegar el Worker.
 - [ ] **Auditar seguridad** de CORS, endpoints públicos, protección de secretos, cuotas de Gemini y retención D1.
-- [ ] **Revisar los cron** del Worker y el estado de sincronización de la grilla SMN en R2.
+- [ ] **Revisar los cron** del Worker y el estado de sincronización de la grilla SMN en R2. Observado el 25/12: el cron horario de smn-wrf.yml corrió con intervalos de 5–7 h; evaluar si el WRF llega con la frescura esperada.
 - [ ] **Pruebas Push reales** Android después de reiniciar, en modo ahorro de batería y sin app abierta.
 - [ ] **Controlar cache** para que cambios PWA no demoren o requieran reinstalación.
 

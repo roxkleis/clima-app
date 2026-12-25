@@ -26,6 +26,7 @@
 - Archivos actualizados: app.js, index.html y sw.js (versionado de recursos y caché). Último commit de aquella publicación: 5b273c10140f5ab809b9a75d2cb92fb6345b8817.
 - Se realizó validación sintáctica de JavaScript y caso de formato “13:00” para Buenos Aires. No se registró una prueba visual posterior en el dispositivo para ese cambio.
 - El 25/12 se elaboró este dossier para continuidad, contrastando los archivos presentes en main con el historial del proyecto.
+- El 25/12, en una auditoría posterior, se corrigió la documentación del despliegue del Worker. El dossier decía que no había que asumir un despliegue automático, pero `.github/workflows/deploy-worker.yml` lo despliega en cada push a main que modifica `worker/**`; hay 33 ejecuciones registradas, la última correcta el 25/11 (e5c66f9). Se documentaron también los cron del Worker y el workflow `smn-wrf.yml` que carga el WRF a R2. Archivos: docs/02, 03, 04 y 05. Pruebas: lectura de los workflows y de wrangler.toml, consulta de ejecuciones por la API pública de GitHub. Solo documentación: sin cambios de código ni despliegue. Rama `docs/worker-despliegue-automatico`.
 
 ## Decisiones relevantes
 
@@ -41,5 +42,5 @@
 
 - No indicar que GPS→centro de grilla y distancia por cada modelo está terminado sin revisar interfaz y fuentes.
 - No asegurar funcionamiento Push con navegador totalmente detenido o tras reinicio sin una prueba.
-- No asumir que el Worker/backend se despliega automáticamente cuando se cambia main en GitHub.
+- No asumir que un merge a main que toca `worker/**` queda solo en GitHub: el workflow “Deploy SMN Worker” lo despliega automáticamente a producción. Tampoco asumir que ese despliegue funcionó sin revisar Actions, ni que aplicó migraciones D1 o secretos: no lo hace.
 - No asumir alertas de inundación oficiales a partir de una intensidad visual.

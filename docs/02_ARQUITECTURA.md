@@ -64,8 +64,13 @@ Configuración declarada en worker/wrangler.toml:
 - Worker: clima-consenso-smn, archivo de entrada src/index.js.
 - R2 binding: SMN_DATA, bucket clima-consenso-smn.
 - D1 binding: DB, base clima-consenso-notifications.
-- Cron: cada 5 minutos y otros cron específicos definidos en wrangler.toml; leer el motor de avisos para determinar el propósito exacto de cada patrón.
+- Cron (UTC, definidos en wrangler.toml y despachados en worker/src/alerts.js):
+  - `*/5 * * * *`: alertas oficiales SMN (índice CAP).
+  - `0,5,10 8,23 * * *`: resúmenes de las 05:00 y 20:00 de Argentina (UTC−3).
+  - `1,16,31,46 * * * *`: tormentas importantes por consenso multimodelo.
 - Secretos: GEMINI_API_KEY y claves privadas VAPID deben estar protegidos en Cloudflare. El valor público VAPID se publica deliberadamente; no copiar claves privadas a documentación.
+- Despliegue: automático mediante GitHub Actions (`.github/workflows/deploy-worker.yml`) cuando un push a main modifica `worker/**`. No aplica migraciones D1 ni secretos. Ver 03_OPERACION_Y_DESPLIEGUE.md.
+- Carga del WRF a R2: GitHub Actions (`.github/workflows/smn-wrf.yml`) con `scripts/preprocess_smn_wrf.py`, programado cada hora.
 
 ## Integraciones de IA
 
