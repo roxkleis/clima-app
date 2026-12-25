@@ -1,0 +1,72 @@
+# 02 — Arquitectura y fuentes de datos
+
+## Mapa de componentes
+
+Frontend estático en GitHub Pages (index.html, app.js, CSS, iconos, manifest.json, sw.js)
+→ GPS o ciudad manual
+→ API Open-Meteo por modelo: ECMWF / GFS / ICON
+→ Cloudflare Worker propio: WRF del SMN, observaciones SMN, alertas SMN, Web Push y Gemini
+→ Cloudflare R2 para datos del pronóstico SMN; Cloudflare D1 para suscripciones/avisos/índice CAP.
+
+Rutas base confirmadas:
+
+- GitHub: https://github.com/roxkleis/clima-app
+- Pages: https://roxkleis.github.io/clima-app/
+- Worker: https://clima-consenso-smn.roxkleis.workers.dev
+
+## Archivos clave
+
+| Archivo o área | Función |
+| --- | --- |
+| index.html | Estructura de tarjetas, avisos, detalle por modelos, notificaciones y chat. |
+| app.js | GPS, peticiones, consenso, próxima lluvia, barras, renderizado, caché local y Push del cliente. |
+| styles.css / atmosphere.css | Diseño, barras y animaciones visuales. |
+| observation-ui.js / observation-ui.css | Interfaz de observaciones y métricas. |
+| gemini-ui.js / gemini-ui.css | Integración visual de Gemini y consultas. |
+| manifest.json | Identidad e instalabilidad de la PWA. |
+| sw.js | Caché offline, recepción de push y click en notificaciones. |
+| worker/src/index.js | API HTTP y cron, lectura del modelo SMN, observaciones y coordinación. |
+| worker/src/alerts.js | Motor de avisos meteorológicos y programación. |
+| worker/src/push.js | Entrega de notificaciones Push. |
+| worker/src/gemini-http.js | Rutas de Gemini. |
+| worker/src/smn-alerts.js | Consulta de alertas SMN para coordenadas. |
+| worker/wrangler.toml | Bindings y disparadores de Cloudflare Worker. |
+
+Revisar el árbol completo antes de asegurar que este listado cubre todos los archivos.
+
+## Datos meteorológicos
+
+- ECMWF: endpoint https://api.open-meteo.com/v1/ecmwf
+- GFS: endpoint https://api.open-meteo.com/v1/gfs
+- ICON: endpoint https://api.open-meteo.com/v1/dwd-icon
+- SMN WRF: endpoint del Worker en /forecast, consultado con lat, lon y hours=72.
+- Observación SMN: /observation del mismo Worker. Si hay observación reciente, puede aportar temperatura, humedad y viento.
+- Alertas oficiales: /alerts/smn?lat=...&lon=... del Worker, basadas en el índice de avisos CAP.
+
+El frontend solicita datos horarios de temperatura, humedad, temperatura aparente, precipitación, código de tiempo y viento; GFS/ICON incluyen probabilidad horaria. También solicita datos diarios de extremos y acumulación de lluvia.
+
+El Worker WRF usa metadatos de grilla y proyección Lambert cónica conforme para localizar el punto de grilla. Lee desde R2 el objeto smn/forecast.bin y metadatos smn/metadata.json, con variables temperatura, humedad, precipitación y viento. Los resultados WRF contienen índices x/y del punto cercano, pero la interfaz aún debería revisar si expone la latitud/longitud reales de cada centro de grilla.
+
+## Algoritmos relevantes en app.js
+
+- currentSnapshot + consensusFor: agrupa temperaturas de modelos con tolerancia de 1 °C; la observación SMN puede prevalecer para el valor actual.
+- rainVote + rainSeries: interpreta precipitación y códigos de tiempo, tratando datos ausentes como indeterminados.
+- rainOutlookDetails: recorre ventanas horarias de 24 horas. Declara lluvia probable cuando hay al menos dos votos positivos y más positivos que negativos entre modelos con voto. Conviene revisar este umbral si la exigencia de producto es mayoría estricta de los cuatro.
+- El instante mostrado se calcula usando el punto medio del intervalo horario y se formatea en hora civil del navegador, en formato de 24 h.
+- rainIntensityLevel: categorías visuales de mm/h (2, 5, 10, 20 y 40).
+- rainChartScale: escala lineal de barras, mínimo 40 para horas y 50 para días, redondeando hacia arriba en decenas.
+- hourlyForecast/renderHourly y dailyForecast/renderDaily: resumen y visualización de horas y días.
+
+## Infraestructura Cloudflare
+
+Configuración declarada en worker/wrangler.toml:
+
+- Worker: clima-consenso-smn, archivo de entrada src/index.js.
+- R2 binding: SMN_DATA, bucket clima-consenso-smn.
+- D1 binding: DB, base clima-consenso-notifications.
+- Cron: cada 5 minutos y otros cron específicos definidos en wrangler.toml; leer el motor de avisos para determinar el propósito exacto de cada patrón.
+- Secretos: GEMINI_API_KEY y claves privadas VAPID deben estar protegidos en Cloudflare. El valor público VAPID se publica deliberadamente; no copiar claves privadas a documentación.
+
+## Integraciones de IA
+
+La app hace POST a /gemini/overview o /gemini/chat. El README describe cuotas compartidas, migración D1 0003 y un índice CAP con migración 0004. Estas dependencias requieren verificación de estado en el entorno real antes de cualquier despliegue del backend.
