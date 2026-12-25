@@ -49,13 +49,15 @@ El Worker WRF usa metadatos de grilla y proyección Lambert cónica conforme par
 
 ## Algoritmos relevantes en app.js
 
-- currentSnapshot + consensusFor: agrupa temperaturas de modelos con tolerancia de 1 °C; la observación SMN puede prevalecer para el valor actual.
+- currentSnapshot + consensusFor: agrupa temperaturas de modelos con tolerancia de 1 °C; la observación SMN puede prevalecer para el valor actual. Desde app.js?v=40 la precipitación del consenso es la mediana de **todos** los modelos que la informan (no solo del grupo térmico) y queda null si nadie la informa.
+- representativeWeatherCode (v40): código de tiempo representativo entre modelos para la condición actual, cada hora y cada día. Toma la mediana por severidad (el código WMO crece con la severidad); con cantidad par, el menor de los dos centrales, de modo que lluvia o tormenta solo se muestran si las pronostica una mayoría. Sin códigos devuelve null (“Condición no disponible”).
 - rainVote + rainSeries: interpreta precipitación y códigos de tiempo, tratando datos ausentes como indeterminados.
 - rainOutlookDetails: recorre ventanas horarias de 24 horas. Declara lluvia probable cuando hay al menos dos votos positivos y más positivos que negativos entre modelos con voto. Conviene revisar este umbral si la exigencia de producto es mayoría estricta de los cuatro.
 - El instante mostrado se calcula usando el punto medio del intervalo horario y se formatea en hora civil del navegador, en formato de 24 h.
 - rainIntensityLevel: categorías visuales de mm/h (2, 5, 10, 20 y 40).
 - rainChartScale: escala lineal de barras, mínimo 40 para horas y 50 para días, redondeando hacia arriba en decenas.
-- hourlyForecast/renderHourly y dailyForecast/renderDaily: resumen y visualización de horas y días.
+- hourlyForecast/renderHourly y dailyForecast/renderDaily: resumen y visualización de horas y días. La lluvia de cada hora es la mediana de todos los modelos de esa hora; la de cada día, la mediana de los acumulados diarios (null si falta, mostrado “—mm”).
+- fetchNearestSMNObservation: acepta la observación solo si tiene hasta 90 minutos (OBSERVATION_MAX_AGE_MINUTES, mismo umbral que el contexto de Gemini) y la estación está a 50 km o menos. El Worker sigue aceptando hasta 180 minutos; el filtro se aplica en el cliente.
 
 ## Infraestructura Cloudflare
 

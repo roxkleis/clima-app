@@ -2,6 +2,29 @@
 
 Este archivo permite hacer regresión con datos sintéticos y verificación en el sitio antes de publicar nuevos cambios.
 
+## Pruebas automáticas
+
+Desde la raíz del repositorio, con Node 18 o superior:
+
+```
+node --check app.js
+node --test tests/
+```
+
+`tests/app-logic.test.mjs` usa solo `node:test` (sin dependencias ni package.json). Carga el app.js real en un contexto `vm` con un DOM mínimo simulado y prueba sus funciones con datos sintéticos de Open-Meteo y SMN. Casos cubiertos:
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Ningún modelo informa precipitación o código | consensusFor devuelve null; la UI muestra “—” / “Condición no disponible”, nunca 0 mm ni despejado. |
+| Modelos con lluvia fuera del grupo térmico principal | La lluvia horaria y la actual se calculan con la mediana de todos los modelos. |
+| Códigos de tiempo dispares | Mediana por severidad: [0, 61, 63] → 61; empate [0, 0, 61, 61] → 0; [0, 0, 0, 95] → 0. |
+| Ícono diario | No depende del orden de los modelos (antes era el de GFS). |
+| Acumulado diario ausente | precip null; con datos, mediana. |
+| Aviso de próxima lluvia (regresión) | Tres modelos con lluvia → “Lluvia probable…”; todo seco → “No hay lluvias…”; uno solo → “Posible lluvia…”. |
+| Observación SMN | Se usa con 30 min de antigüedad; se descarta con 120 min o a más de 50 km. |
+
+Si se agrega una función nueva a app.js, preferir declaraciones `function` (y no `const` con funciones flecha) para que las pruebas puedan accederla desde el contexto `vm`.
+
 ## Datos y lógica de lluvia
 
 | Caso | Entrada | Resultado esperado |
@@ -50,6 +73,12 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
 - 30/11/2026: comprobación de nuevo bloque HTML servido públicamente tras publicación, con parámetro anticaché.
 - 01/12/2026: sintaxis app.js y prueba de formato horario para Buenos Aires; publicación en main.
 - 12/11/2026: el usuario confirmó notificación automática con la app cerrada.
+- 25/12/2026 (rama fix/precision-consenso, app.js?v=40):
+  - `node --test tests/`: 13/13 correctos, de los cuales 10 fallaban con el app.js anterior y documentaban los errores corregidos;
+  - `node --check` de app.js;
+  - render completo (renderMain, hourlyForecast, dailyForecast, rainOutlook) con datos reales de los cuatro modelos para Buenos Aires, sin excepciones, comparado con la versión anterior.
+
+  Falta la validación visual en Android tras publicar.
 - **No afirmado**: test visual completo en Android después de cada último cambio; cobertura de CI automática; certeza de cada pronóstico.
 
 ## Criterio de salida a producción

@@ -27,6 +27,14 @@
 - Se realizó validación sintáctica de JavaScript y caso de formato “13:00” para Buenos Aires. No se registró una prueba visual posterior en el dispositivo para ese cambio.
 - El 25/12 se elaboró este dossier para continuidad, contrastando los archivos presentes en main con el historial del proyecto.
 - El 25/12, en una auditoría posterior, se corrigió la documentación del despliegue del Worker. El dossier decía que no había que asumir un despliegue automático, pero `.github/workflows/deploy-worker.yml` lo despliega en cada push a main que modifica `worker/**`; hay 33 ejecuciones registradas, la última correcta el 25/11 (e5c66f9). Se documentaron también los cron del Worker y el workflow `smn-wrf.yml` que carga el WRF a R2. Archivos: docs/02, 03, 04 y 05. Pruebas: lectura de los workflows y de wrangler.toml, consulta de ejecuciones por la API pública de GitHub. Solo documentación: sin cambios de código ni despliegue. Rama `docs/worker-despliegue-automatico`.
+- El 25/12 se corrigió la precisión del consenso en app.js (v40, caché v35), en la rama `fix/precision-consenso`:
+  - la lluvia horaria y la actual pasaron a la mediana de todos los modelos, ya que antes un modelo con lluvia podía quedar afuera por pronosticar otra temperatura;
+  - el ícono diario dejó de ser el del segundo modelo de la lista (en la práctica GFS), y el horario el del modelo de temperatura intermedia: ahora es la mediana por severidad (representativeWeatherCode);
+  - el desempate de la condición actual ya no favorece a “despejado”;
+  - los datos ausentes ya no se muestran como 0 mm ni como despejado;
+  - la observación SMN como tiempo actual se limita a 90 minutos (antes 180).
+
+  Archivos: app.js, index.html, sw.js, tests/app-logic.test.mjs y docs 01, 02, 03, 04, 05 y 06. Pruebas: 13 casos con node:test, de los cuales 10 fallaban con el código anterior; node --check; render completo con datos reales de los cuatro modelos para Buenos Aires, comparado con la versión anterior. Ejemplo real: para el 25/12 la versión anterior mostraba “Tormenta” solo porque GFS la pronosticaba; ECMWF e ICON daban chaparrones, que es lo que muestra la versión nueva. Pendiente: prueba visual en Android tras la publicación.
 
 ## Decisiones relevantes
 

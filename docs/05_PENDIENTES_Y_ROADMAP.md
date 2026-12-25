@@ -14,14 +14,14 @@ Lista priorizada para retomar tareas. Los elementos “por validar” pueden exi
 ## Prioridad media: GPS y transparencia
 
 - [ ] **Puntos reales de grilla:** mostrar para cada modelo coordenadas del centro de celda, resolución y distancia real a GPS cuando el proveedor entregue puntos verificables. No inventar coordenadas a partir de índices x/y.
-- [ ] **Mostrar disponibilidad por modelo en cada métrica.** Distinguir datos faltantes, cero lluvia y observación medida.
+- [ ] **Mostrar disponibilidad por modelo en cada métrica.** Distinguir datos faltantes, cero lluvia y observación medida. Avance 25/12 (v40): la lluvia actual y la diaria sin datos se muestran “—” y la condición sin códigos como “Condición no disponible”; falta exponer qué modelos aportan cada métrica.
 - [ ] **Revisar escala visual del agua:** test con 0, 0.1, 2, 5, 10, 15, 20, 40, 60 y 100 mm/h; para acumulado diario, probar 10–100 mm/día.
 - [ ] **Accesibilidad:** lector de pantalla para escalas y estados, contraste de categorías, movimiento reducido y pantallas de 320–360 px.
 - [ ] **Escenario offline:** asegurar que una previsión vieja siempre indique su fecha, no parezca dato en tiempo real y no muestre alertas vigentes sin consulta fresca.
 
 ## Prioridad media: operaciones y observabilidad
 
-- [ ] **Tests automáticos** para rainOutlookDetails, rainVote, consensusFor, escalas, timezone y manejo de ausencias.
+- [ ] **Tests automáticos** para rainOutlookDetails, rainVote, consensusFor, escalas, timezone y manejo de ausencias. Avance 25/12: tests/app-logic.test.mjs (node:test, sin dependencias) cubre consensusFor, representativeWeatherCode, hourlyForecast, dailyForecast, ausencias, regresión de rainOutlookDetails y antigüedad de la observación. Falta: escalas, cambio de día y zona horaria, y ejecutarlos en CI.
 - [ ] **Proceso de despliegue** documentado con CI/Pages y verificación posterior automática. Avance 25/12: el despliegue automático del Worker y la carga WRF quedaron documentados en 03; falta la verificación posterior automática y evaluar si conviene exigir aprobación (por ejemplo, un *environment* protegido) antes de desplegar el Worker.
 - [ ] **Auditar seguridad** de CORS, endpoints públicos, protección de secretos, cuotas de Gemini y retención D1.
 - [ ] **Revisar los cron** del Worker y el estado de sincronización de la grilla SMN en R2. Observado el 25/12: el cron horario de smn-wrf.yml corrió con intervalos de 5–7 h; evaluar si el WRF llega con la frescura esperada.

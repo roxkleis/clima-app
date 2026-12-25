@@ -15,7 +15,7 @@ El frontend es estático. No se encontró package.json en la raíz al revisar la
 1. Leer docs/README.md y revisar el estado de main.
 2. Crear una rama por funcionalidad; evitar editar directamente main salvo corrección mínima y validada.
 3. Identificar qué archivo genera el comportamiento: app.js suele controlar la lógica; index.html el marcado; styles.css/atmosphere.css el diseño.
-4. Probar sintaxis JavaScript y casos funcionales con datos sintéticos/ausentes.
+4. Probar sintaxis JavaScript (`node --check app.js`) y casos funcionales con datos sintéticos/ausentes: `node --test tests/` desde la raíz del repositorio (ver 06_PRUEBAS_Y_VALIDACION.md).
 5. Si cambia app.js o CSS, actualizar las versiones de consulta en index.html y su lista precache en sw.js.
 6. Incrementar la versión CACHE del Service Worker cuando cambien los activos que se desean renovar.
 7. Abrir PR, revisar diff, fusionar a main y comprobar que Pages sirve el HTML/CSS/JS nuevos.
@@ -70,4 +70,4 @@ Estado observado el 2026-12-25 por la API pública de GitHub: 33 ejecuciones reg
 
 ## Validación de producción
 
-Confirmar que la versión pública incluye el componente rainIntensity y la lógica de hora entre paréntesis. A 2026-12-25 la rama main referencia app.js?v=39 y caché clima-consenso-v34. Estos números son una foto histórica; avanzar los números en cambios futuros.
+Confirmar que la versión pública incluye el componente rainIntensity y la lógica de hora entre paréntesis. A 2026-12-25 la rama main referencia app.js?v=39 y caché clima-consenso-v34. La corrección de precisión (rama `fix/precision-consenso`) los lleva a app.js?v=40 y clima-consenso-v35. Estos números son una foto histórica; consultar los actuales y avanzarlos en cambios futuros.

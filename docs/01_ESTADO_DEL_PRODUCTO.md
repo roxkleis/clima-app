@@ -8,7 +8,8 @@
 
 - Pantalla principal con ciudad/provincia, hora de actualización, botón **Cambiar ubicación**, temperatura, condición e ícono dinámico, sensación térmica y máximas/mínimas.
 - Ubicación por GPS, búsqueda manual de ciudad, coordenadas y precisión de la consulta.
-- Observación real de la estación SMN cercana cuando existe dato reciente. Si no, temperatura estimada a partir del consenso de los modelos. No confundir temperatura observada con pronóstico.
+- Observación real de la estación SMN cercana cuando existe dato reciente (hasta 90 minutos de antigüedad y 50 km de distancia, desde app.js?v=40). Si no, temperatura estimada a partir del consenso de los modelos. No confundir temperatura observada con pronóstico.
+- Cuando ningún modelo informa precipitación o condición, la app muestra “—” o “Condición no disponible”; no lo presenta como 0 mm ni como despejado.
 - Cuatro fuentes: SMN/WRF Argentina, ECMWF, NOAA GFS y DWD ICON. Estado de modelos conectados; comparación por modelo y agrupación de temperaturas próximas.
 - Previsión horaria (24 h en el código), previsión diaria de siete días, precipitación y métricas del ambiente.
 - Interfaz oscura azulada, iconos meteorológicos, efectos visuales y adaptación a día/noche.
