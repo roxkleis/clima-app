@@ -1,0 +1,48 @@
+# 05 — Pendientes, riesgos y continuidad
+
+Lista priorizada para retomar tareas. Los elementos “por validar” pueden existir parcialmente; revisar el código actual y dispositivo antes de marcarlos terminados.
+
+## Prioridad alta: exactitud y seguridad meteorológica
+
+- [ ] **Auditar consenso de lluvia.** El código considera suficiente wet >= 2 y wet > dry. Si solo dos modelos informan lluvia y los otros dos carecen de datos, puede mostrar “probable”. Decidir y documentar si el producto exige al menos 3 de 4 o mayoría de modelos realmente válidos, y cómo comunicar incertidumbre.
+- [ ] **Verificar semántica temporal del WRF y Open-Meteo.** Confirmar que los acumulados de precipitación pertenecen a la ventana horaria correctamente y que no hay desplazamientos por DST/zona horaria.
+- [ ] **Hora del evento para ciudades fuera de Argentina.** El formato actual usa zona horaria del dispositivo en lugar de forzar la zona horaria de la ubicación pronosticada. Mejorar si se amplía cobertura internacional.
+- [ ] **Validación de intensidad mm/h.** Comprobar datos WRF, agregación entre modelos y clasificación de llovizna/lluvia/nieve con ejemplos reales; considerar presentación de rango e incertidumbre.
+- [ ] **Explicar claramente “consenso dividido 2/2”.** Verificar si representa agrupación por tolerancia y que el usuario entienda por qué valores distintos pueden coincidir en una banda.
+- [ ] **No confundir alerta oficial SMN con riesgo estimado de anegamiento.** Probar casos con fuentes CAP ausentes o cobertura parcial.
+
+## Prioridad media: GPS y transparencia
+
+- [ ] **Puntos reales de grilla:** mostrar para cada modelo coordenadas del centro de celda, resolución y distancia real a GPS cuando el proveedor entregue puntos verificables. No inventar coordenadas a partir de índices x/y.
+- [ ] **Mostrar disponibilidad por modelo en cada métrica.** Distinguir datos faltantes, cero lluvia y observación medida.
+- [ ] **Revisar escala visual del agua:** test con 0, 0.1, 2, 5, 10, 15, 20, 40, 60 y 100 mm/h; para acumulado diario, probar 10–100 mm/día.
+- [ ] **Accesibilidad:** lector de pantalla para escalas y estados, contraste de categorías, movimiento reducido y pantallas de 320–360 px.
+- [ ] **Escenario offline:** asegurar que una previsión vieja siempre indique su fecha, no parezca dato en tiempo real y no muestre alertas vigentes sin consulta fresca.
+
+## Prioridad media: operaciones y observabilidad
+
+- [ ] **Tests automáticos** para rainOutlookDetails, rainVote, consensusFor, escalas, timezone y manejo de ausencias.
+- [ ] **Proceso de despliegue** documentado con CI/Pages y verificación posterior automática.
+- [ ] **Auditar seguridad** de CORS, endpoints públicos, protección de secretos, cuotas de Gemini y retención D1.
+- [ ] **Revisar los cron** del Worker y el estado de sincronización de la grilla SMN en R2.
+- [ ] **Pruebas Push reales** Android después de reiniciar, en modo ahorro de batería y sin app abierta.
+- [ ] **Controlar cache** para que cambios PWA no demoren o requieran reinstalación.
+
+## Posibles mejoras futuras
+
+- [ ] En el aviso de lluvia, mostrar intervalos de inicio plausibles y probabilidad cuando el modelo la ofrezca.
+- [ ] Opcional: niveles locales de anegamiento basados en datos municipales/topografía, rotulados como estimación y separados del SMN.
+- [ ] Historial de precisión real por modelo, comparando contra observaciones con permisos y calidad de datos adecuados.
+- [ ] Mejorar trazabilidad de “qué modelos coinciden” y cómo se calculó el valor comunicado.
+
+## Primera tarea para la próxima sesión
+
+1. Abrir docs/README.md.
+2. Revisar rama main y los commits posteriores a la fecha de este dossier.
+3. Elegir **una sola** mejora de la lista y escribir criterios de aceptación.
+4. Hacer modificación mínima, tests, revisión de UI Android y publicación verificada.
+5. Actualizar docs/04_HISTORIAL_DE_CAMBIOS.md y este archivo.
+
+## Estado de validaciones a 2026-12-25
+
+Confirmado por usuario: instalación PWA y notificación en segundo plano. Confirmado por inspección de código: existencia de cuatro modelos, lógica de lluvia, intensidad, hora, avisos, integración Gemini y Worker. No se realizó auditoría end-to-end ni pruebas de precisión meteorológica con observación real al redactar este dossier.
