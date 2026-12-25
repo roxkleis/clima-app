@@ -27,7 +27,20 @@ const weatherMap = {
   82:["heavy","Chaparrones intensos"],85:["scattered_snow","Nieve"],86:["heavy_snow","Nieve intensa"],
   95:["isolated_tstorms","Tormenta"],96:["strong_tstorms","Tormenta con granizo"],99:["strong_tstorms","Tormenta fuerte"]
 };
-const weatherInfo = code => weatherMap[code] || ["partly_cloudy","Condición variable"];
+// Un código ausente no es "despejado": se rotula explícitamente como no disponible.
+const weatherInfo = code => code == null
+  ? ["partly_cloudy","Condición no disponible"]
+  : weatherMap[code] || ["partly_cloudy","Condición variable"];
+
+// Código representativo entre modelos: mediana por severidad (el código WMO crece con la
+// severidad del fenómeno). Con cantidad par se toma el menor de los dos centrales, así un
+// fenómeno más severo (lluvia, tormenta) solo se muestra si lo pronostica una mayoría,
+// en línea con el criterio del aviso de lluvia.
+function representativeWeatherCode(codes){
+  const valid=codes.filter(Number.isFinite).sort((a,b)=>a-b);
+  if(!valid.length) return null;
+  return valid[Math.floor((valid.length-1)/2)];
+}
 const nightIcons = { sunny:"clear", mostly_sunny:"mostly_clear", partly_cloudy:"partly_clear" };
 const weatherIconSrc = icon => `./icons/weather/${icon}_dark.svg`;
 const weatherMotion = $('weatherMotion');
@@ -283,11 +296,18 @@ function currentIndex(data,targetIso=null){
 
 const SMN_OBS_PROXY='https://clima-consenso-smn.roxkleis.workers.dev/observation';
 
+// Antigüedad máxima para presentar una observación como tiempo actual (mismo criterio que Gemini).
+const OBSERVATION_MAX_AGE_MINUTES = 90;
+
 async function fetchNearestSMNObservation(lat,lon){
   const url=`${SMN_OBS_PROXY}?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
   const data=await fetchJsonWithTimeout(url,15000);
   if(!data?.ok || !data.observation) throw new Error(data?.error || 'SMN sin observación');
-  return data.observation.station?.distanceKm <= 50 ? data.observation : null;
+  const observation=data.observation;
+  const observedAt=Date.parse(observation.time);
+  const age=Number.isFinite(observedAt) ? (Date.now()-observedAt)/60000 : Number(observation.ageMinutes);
+  const recent=Number.isFinite(age) && age >= -10 && age <= OBSERVATION_MAX_AGE_MINUTES;
+  return recent && observation.station?.distanceKm <= 50 ? observation : null;
 }
 
 function apparentSMN(tempC,rh,windMs){
@@ -388,12 +408,12 @@ function consensusFor(snaps){
   const mean=consensusTemp;
   const apparentVals=main.filter(x=>Number.isFinite(x.apparent));
   const humidityVals=main.filter(x=>Number.isFinite(x.humidity));
-  const precipVals=main.filter(x=>Number.isFinite(x.precipitation));
   const apparent=apparentVals.length ? apparentVals.reduce((s,x)=>s+x.apparent,0)/apparentVals.length : null;
   const humidity=humidityVals.length ? humidityVals.reduce((s,x)=>s+x.humidity,0)/humidityVals.length : null;
-  const precip=precipVals.length ? precipVals.reduce((s,x)=>s+x.precipitation,0)/precipVals.length : 0;
-  const codeVals=main.filter(x=>Number.isFinite(x.code));
-  const code=codeVals.length ? codeVals[0].code : 0;
+  // La precipitación no depende del agrupamiento térmico: mediana de todos los modelos
+  // que la informan. Sin datos queda null (ausencia), nunca 0.
+  const precip=median(snaps.map(x=>x.precipitation).filter(value=>Number.isFinite(value) && value>=0));
+  const code=representativeWeatherCode(snaps.map(x=>x.code));
   const members=new Set(main.map(x=>x.key));
   let confidence='débil';
   if(hasFullConsensus) confidence='alta';
@@ -407,11 +427,7 @@ function consensusFor(snaps){
 
 
 function consensusWeatherCode(snaps){
-  const codes=snaps.filter(s=>Number.isFinite(s.code)).map(s=>s.code);
-  if(!codes.length) return 0;
-  const counts=new Map();
-  for(const code of codes) counts.set(code,(counts.get(code)||0)+1);
-  return [...counts.entries()].sort((a,b)=>b[1]-a[1] || a[0]-b[0])[0][0];
+  return representativeWeatherCode(snaps.map(s=>s.code));
 }
 
 function renderModelDetails(snaps,consensus){
@@ -651,7 +667,7 @@ function renderMain(items,position,placeName=null,observation=null,{saved=false,
   renderTemperature(els.apparent, observed
     ? apparentSMN(observation.temp,observation.humidity,observation.windSpeed) ?? observation.temp
     : c.apparent);
-  els.rain.textContent=`${c.precipitation.toFixed(1)} mm`;
+  els.rain.textContent=Number.isFinite(c.precipitation) ? `${c.precipitation.toFixed(1)} mm` : '—';
   els.humidity.textContent=observed && Number.isFinite(observation.humidity)
     ? `${Math.round(observation.humidity)}%`
     : (Number.isFinite(c.humidity)?`${Math.round(c.humidity)}%`:'—');
@@ -746,13 +762,11 @@ function hourlyForecast(items, now = Date.now()){
     const time = start + offset * RAIN_HOUR;
     const hourlySnaps = series.map(model => model.get(time)).filter(Boolean);
     const hc=consensusFor(hourlySnaps);
-    const main=hc.main.length>=2 ? hc.main : hourlySnaps;
-    const precipVals=main.map(x=>x.precip).filter(value=>Number.isFinite(value) && value>=0);
-    const precip=hc.main.length>=2 && precipVals.length
-      ? precipVals.reduce((sum,value)=>sum+value,0)/precipVals.length
-      : median(precipVals);
-    const codeVals=main.filter(x=>Number.isFinite(x.code)).map(x=>x.code);
-    return {time, temp:hc.temp, precip, code:codeVals[Math.floor(codeVals.length/2)]};
+    // Lluvia e ícono se calculan con todos los modelos de la hora, no con el grupo térmico:
+    // un modelo con lluvia no debe quedar afuera por pronosticar otra temperatura.
+    const precip=median(hourlySnaps.map(x=>x.precip).filter(value=>Number.isFinite(value) && value>=0));
+    const code=representativeWeatherCode(hourlySnaps.map(x=>x.code));
+    return {time, temp:hc.temp, precip, code};
   });
 }
 
@@ -925,7 +939,7 @@ function dailyForecast(items, completeSmnDaysOnly=false){
     const minConsensus=consensusFor(min.map((temp,idx)=>({key:String(idx),name:String(idx),temp})));
     const consensusMax=maxConsensus.temp;
     const consensusMin=minConsensus.temp;
-    const code=codes.length ? codes[Math.floor(codes.length/2)] : 0;
+    const code=representativeWeatherCode(codes);
     const [ico,desc]=weatherInfo(code);
     const modelCount=openItems.length + Number(hasSmn);
 
@@ -936,7 +950,7 @@ function dailyForecast(items, completeSmnDaysOnly=false){
       dayKey,
       max: consensusMax,
       min: consensusMin,
-      precip: forecastPrecip ?? 0,
+      precip: forecastPrecip, // null = sin dato; no se convierte en 0 mm
       forecastPrecip,
       ico,
       desc,
@@ -980,7 +994,7 @@ function renderDaily(items,saved){
     }
 
     const isWet = d.precip >= 0.1;
-    const precipText = isWet ? `${d.precip.toFixed(1)}mm` : '0mm';
+    const precipText = !Number.isFinite(d.precip) ? '—mm' : isWet ? `${d.precip.toFixed(1)}mm` : '0mm';
 
     const col = document.createElement('div');
     col.className = d.index === 0 && !saved ? 'day-col today' : 'day-col';
@@ -1158,7 +1172,7 @@ function geminiWeatherContext({models,position,location,observation,loadedAt}, i
   const snapshots=models.filter(model=>model.key!=='smn' || recentSmn).map(model=>currentSnapshot(model,targetIso));
   const consensus=consensusFor(snapshots);
   const observed=Number.isFinite(observation?.temp) && Date.parse(observation.time) <= now &&
-    now-Date.parse(observation.time) <= 90*60000;
+    now-Date.parse(observation.time) <= OBSERVATION_MAX_AGE_MINUTES*60000;
   const station=observation?.station;
   const condition=observationWeatherInfo(observed ? observation : null,latitude,longitude)?.[1] ??
     (snapshots.some(model=>Number.isFinite(model.code))
@@ -1201,7 +1215,7 @@ function geminiWeatherContext({models,position,location,observation,loadedAt}, i
     temp:observed ? observation.temp : consensus.temp,
     apparent:observed ? apparentSMN(observation.temp,observation.humidity,observation.windSpeed) : consensus.apparent,
     humidity:observed && Number.isFinite(observation.humidity) ? observation.humidity : consensus.humidity,
-    precip:consensus.main.some(model=>Number.isFinite(model.precipitation)) ? consensus.precipitation : null,
+    precip:consensus.precipitation,
     observationDetail:observed
       ? `Estación SMN ${station?.name || ''} a las ${timestamp(Date.parse(observation.time))}; viento observado ${weatherMetric(Number.isFinite(observation.windSpeed) ? observation.windSpeed*3.6 : null)} km/h. ${Number.isFinite(observation.humidity) ? 'Humedad observada.' : 'La humedad se estima con los modelos.'}`
       : 'Estimación por consenso de modelos. Sin observación SMN reciente.',
