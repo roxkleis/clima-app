@@ -1043,13 +1043,20 @@ function getPosition(options){
   });
 }
 
+// Una posición de hasta 10 minutos alcanza para el pronóstico (grillas de 4–13 km) y evita
+// esperar un fix nuevo en cada apertura. Si su precisión no alcanza, se pide una de alta precisión.
+const POSITION_MAX_AGE = 10 * 60000;
+// Tiempo máximo (desde que empiezan las consultas) que se espera a SMN WRF, la observación y el
+// nombre de la ubicación antes de mostrar lo que ya llegó de Open-Meteo.
+const SLOW_SOURCE_GRACE_MS = 2500;
+
 async function getBestPosition(){
   let estimate;
   try{
     estimate=await getPosition({
       enableHighAccuracy:false,
       timeout:10000,
-      maximumAge:0
+      maximumAge:POSITION_MAX_AGE
     });
   }catch(firstError){
     if(firstError?.code===1) throw firstError;
@@ -1110,7 +1117,9 @@ async function readSavedWeather(place,position){
   }
 }
 
-async function showSavedWeather(requestId,place,position=null){
+// preview: muestra el pronóstico guardado mientras se consulta uno nuevo, sin publicar el estado
+// 'saved' (la carga sigue en curso y Gemini no debe habilitarse con datos guardados).
+async function showSavedWeather(requestId,place,position=null,{preview=false}={}){
   const saved=await readSavedWeather(place,position);
   if(requestId!==weatherRequestId) return true;
   if(!saved) return false;
@@ -1119,7 +1128,7 @@ async function showSavedWeather(requestId,place,position=null){
   }catch{
     return false;
   }
-  publishWeatherStatus({state:'saved',location:saved.location});
+  if(!preview) publishWeatherStatus({state:'saved',location:saved.location});
   return true;
 }
 
@@ -1278,6 +1287,13 @@ async function loadWeather(){
     return;
   }
 
+  // Vista inmediata: el último pronóstico guardado (rotulado "Guardado el …") mientras se
+  // obtienen la ubicación y los modelos. Se reemplaza en cuanto llega el pronóstico nuevo.
+  if(await showSavedWeather(requestId,place,null,{preview:true})){
+    if(requestId!==weatherRequestId) return;
+    setMessage('Mostrando el último pronóstico guardado mientras se actualiza…');
+  }
+
   let position;
   try{
     position=place ? {coords:{latitude:place.latitude,longitude:place.longitude,accuracy:null}} : await getBestPosition();
@@ -1293,26 +1309,62 @@ async function loadWeather(){
   const {latitude:lat,longitude:lon}=position.coords;
   setMessage('Consultando observación SMN y modelos…');
 
-  const [location,observation,results]=await Promise.all([
-    place || reverseGeocode(lat,lon).catch(()=>null),
-    fetchNearestSMNObservation(lat,lon).catch(()=>null),
-    Promise.allSettled([
-      fetchOpenMeteo('ecmwf',lat,lon),fetchOpenMeteo('gfs',lat,lon),
-      fetchOpenMeteo('icon',lat,lon),fetchSMN(lat,lon)
-    ])
-  ]);
+  // Carga escalonada: Open-Meteo (ECMWF, GFS, ICON) suele responder en ~1 s; SMN WRF,
+  // la observación y el nombre de la ubicación pueden tardar más. Se muestra el pronóstico
+  // cuando llega Open-Meteo y vence la espera de gracia, y se completa al llegar el resto.
+  // 'late' guarda cada fuente lenta al resolverse: undefined = pendiente, null = sin dato.
+  const fetchStarted=Date.now();
+  const late={};
+  const smnRequest=fetchSMN(lat,lon).catch(()=>null).then(value=>late.smn=value);
+  const observationRequest=fetchNearestSMNObservation(lat,lon).catch(()=>null).then(value=>late.observation=value);
+  const locationRequest=Promise.resolve(place || reverseGeocode(lat,lon).catch(()=>null)).then(value=>late.location=value);
+  const openModels=(await Promise.allSettled([
+    fetchOpenMeteo('ecmwf',lat,lon),fetchOpenMeteo('gfs',lat,lon),fetchOpenMeteo('icon',lat,lon)
+  ])).filter(result=>result.status==='fulfilled').map(result=>result.value);
+  const lateSources=Promise.all([smnRequest,observationRequest,locationRequest]);
   if(requestId!==weatherRequestId) return;
-  const models=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
-  if(!models.length){
+
+  if(openModels.length){
+    const grace=Math.max(0,SLOW_SOURCE_GRACE_MS-(Date.now()-fetchStarted));
+    await Promise.race([lateSources,new Promise(resolve=>setTimeout(resolve,grace))]);
+  }else{
+    await lateSources; // Sin Open-Meteo, solo queda SMN: hay que esperarlo.
+  }
+  if(requestId!==weatherRequestId) return;
+
+  const showForecast=final=>{
+    const models=late.smn ? [...openModels,late.smn] : openModels;
+    if(!models.length) return false;
+    const loadedAt=Date.now();
+    const observation=late.observation ?? null;
+    const locationName=late.location?.name;
+    renderMain(models,position,locationName,observation,{now:loadedAt});
+    latestWeather={models,position,location:locationName || 'Mi ubicación',observation,loadedAt};
+    void saveWeather(latestWeather,place);
+    // 'ready' se publica una sola vez, con todas las fuentes: cada 'ready' genera un parte de Gemini.
+    if(final){
+      publishWeatherStatus({state:'ready',location:latestWeather.location,lat,lon});
+    }else{
+      const waiting=[
+        !('smn' in late) && 'SMN WRF',
+        !('observation' in late) && 'la observación SMN',
+        !('location' in late) && 'el nombre de la ubicación',
+      ].filter(Boolean);
+      setMessage(`Conectados: ${models.map(item=>MODELS[item.key].name).join(', ')}. Esperando ${waiting.join(', ')}…`);
+    }
+    return true;
+  };
+
+  const pending=!('smn' in late && 'observation' in late && 'location' in late);
+  if(!showForecast(!pending)){
     if(await showSavedWeather(requestId,place,position)) return;
-    showForecastError(location?.name,'Ningún modelo respondió. Revisá la conexión e intentá nuevamente.');
+    showForecastError(late.location?.name,'Ningún modelo respondió. Revisá la conexión e intentá nuevamente.');
     return;
   }
-  const loadedAt=Date.now();
-  renderMain(models,position,location?.name,observation,{now:loadedAt});
-  latestWeather={models,position,location:location?.name || 'Mi ubicación',observation,loadedAt};
-  void saveWeather(latestWeather,place);
-  publishWeatherStatus({state:'ready',location:latestWeather.location,lat,lon});
+  if(pending){
+    await lateSources;
+    if(requestId===weatherRequestId) showForecast(true);
+  }
 }
 
 window.addEventListener('clima:weather',({detail})=>{

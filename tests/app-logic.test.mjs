@@ -17,7 +17,10 @@ function stubElement() {
       if (prop === Symbol.iterator) return function* () {};
       if (prop === Symbol.toPrimitive) return () => '';
       if (prop === 'then') return undefined;
-      if (prop === 'children') return [];
+      if (prop === 'children') { // capas de fondo que espera setAtmosphere
+        if (!cache.has(prop)) cache.set(prop, [stubElement(), stubElement()]);
+        return cache.get(prop);
+      }
       if (!cache.has(prop)) cache.set(prop, stubElement());
       return cache.get(prop);
     },
@@ -26,24 +29,35 @@ function stubElement() {
   });
 }
 
-function loadApp({ fetch } = {}) {
+// Carga app.js en un contexto vm. Al cargarse, app.js ejecuta loadWeather(): por defecto sin
+// conexión (navigator.onLine=false) para que no haga nada; las pruebas de flujo pasan geolocation y fetch.
+function loadApp({ fetch, online = false, geolocation, caches } = {}) {
+  const elements = new Map();
+  const events = [];
   const context = {
     console, URL, URLSearchParams, AbortSignal, AbortController, Intl,
     setTimeout, clearTimeout, Response, atob,
     fetch: fetch ?? (() => Promise.reject(new Error('sin red en pruebas'))),
     document: {
-      getElementById: () => stubElement(),
+      getElementById: id => {
+        if (!elements.has(id)) elements.set(id, stubElement());
+        return elements.get(id);
+      },
       createElement: () => stubElement(),
       baseURI: 'https://example.test/clima-app/',
     },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: () => null, setItem() {} },
-    navigator: { onLine: false, userAgent: 'node-test', platform: 'node' },
-    window: { addEventListener() {}, dispatchEvent() {} },
+    navigator: { onLine: online, userAgent: 'node-test', platform: 'node', ...(geolocation ? { geolocation } : {}) },
+    window: { addEventListener() {}, dispatchEvent: event => events.push(event.detail?.state) },
     CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    ...(caches ? { caches } : {}),
   };
   vm.createContext(context);
   vm.runInContext(APP_SOURCE, context, { filename: 'app.js' });
+  context.elements = elements;
+  context.events = events;
+  context.text = id => String(elements.get(id)?.textContent ?? '');
   return context;
 }
 
@@ -202,4 +216,114 @@ test('fetchNearestSMNObservation: descarta observaciones de más de 90 minutos',
   assert.equal(await withResponse(at(120)).fetchNearestSMNObservation(-34.6, -58.4), null);
   const far = at(30); far.observation.station.distanceKm = 70;
   assert.equal(await withResponse(far).fetchNearestSMNObservation(-34.6, -58.4), null);
+});
+
+// ── Flujo de carga (velocidad) ──────────────────────────────────────────────
+// Usan temporizadores reales: los tiempos son cortos pero las pruebas tardan unos segundos.
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Pronóstico Open-Meteo alrededor del momento real de la prueba (72 h desde la medianoche local).
+function liveOpenMeteo(key) {
+  const localMidnight = Math.floor((Date.now() + OFFSET * 1000) / 86400000) * 86400000;
+  const time = Array.from({ length: 72 }, (_, h) => new Date(localMidnight + h * 3600000).toISOString().slice(0, 16));
+  const series = value => time.map(() => value);
+  return {
+    timezone: TZ, utc_offset_seconds: OFFSET,
+    hourly: {
+      time, temperature_2m: series(22), relative_humidity_2m: series(60), apparent_temperature: series(22),
+      precipitation: series(0), weather_code: series(1), wind_speed_10m: series(10), wind_gusts_10m: series(20),
+    },
+    daily: {
+      time: [0, 1, 2].map(d => new Date(localMidnight + d * 86400000).toISOString().slice(0, 10)),
+      temperature_2m_max: [28, 28, 28], temperature_2m_min: [18, 18, 18],
+      precipitation_sum: [0, 0, 0], weather_code: [1, 1, 1],
+    },
+  };
+}
+function liveSmn() {
+  const hour = Math.floor(Date.now() / 3600000) * 3600000;
+  return {
+    ok: true, cycle: 'test',
+    data: Array.from({ length: 30 }, (_, lead) => ({
+      validTime: new Date(hour + lead * 3600000).toISOString(), lead,
+      temperature: 22, humidity: 60, precipitation: 0, windSpeed: 3,
+    })),
+  };
+}
+const jsonResponse = body => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+
+// Red simulada: Open-Meteo responde en 20 ms; SMN, observación y geocodificación con demoras configurables.
+function network({ smnMs = 30, observationMs = 30, locationMs = 30 } = {}) {
+  return async url => {
+    const href = String(url);
+    if (href.includes('open-meteo.com')) { await sleep(20); return jsonResponse(liveOpenMeteo()); }
+    if (href.includes('/forecast')) { await sleep(smnMs); return jsonResponse(liveSmn()); }
+    if (href.includes('/observation')) { await sleep(observationMs); return new Response('{}', { status: 500 }); }
+    if (href.includes('bigdatacloud')) {
+      await sleep(locationMs);
+      return jsonResponse({ locality: 'Ciudad de prueba', principalSubdivision: 'Córdoba', principalSubdivisionCode: 'AR-X' });
+    }
+    throw new Error('URL no simulada: ' + href);
+  };
+}
+function gps({ delayMs = 0, calls = [] } = {}) {
+  return {
+    getCurrentPosition(resolve, _reject, options) {
+      calls.push(options);
+      setTimeout(() => resolve({ coords: { latitude: -31.42, longitude: -64.18, accuracy: 50 } }), delayMs);
+    },
+  };
+}
+function memoryCaches(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  return {
+    store,
+    open: async () => ({
+      match: async key => store.get(String(key))?.clone(),
+      put: async (key, response) => { store.set(String(key), response.clone()); },
+    }),
+  };
+}
+
+test('carga: muestra Open-Meteo sin esperar a SMN lento y publica "ready" una sola vez', async () => {
+  const app = loadApp({ online: true, geolocation: gps(), fetch: network({ smnMs: 3500 }), caches: memoryCaches() });
+  await sleep(2900); // vencida la espera de gracia (2,5 s), SMN sigue pendiente
+  assert.equal(app.text('status'), '3 MODELOS OK');
+  assert.match(app.text('message'), /Esperando SMN WRF/);
+  assert.ok(!app.events.includes('ready'), 'sin "ready" mientras falta SMN (cada "ready" genera un parte de Gemini)');
+  await sleep(1000);
+  assert.equal(app.text('status'), '4 MODELOS OK');
+  assert.equal(app.events.filter(state => state === 'ready').length, 1);
+});
+
+test('carga: si todas las fuentes responden rápido no espera la gracia', async () => {
+  const app = loadApp({ online: true, geolocation: gps(), fetch: network(), caches: memoryCaches() });
+  await sleep(400);
+  assert.equal(app.text('status'), '4 MODELOS OK');
+  assert.deepEqual(app.events.filter(state => state !== 'loading'), ['ready']);
+});
+
+test('carga: muestra el pronóstico guardado mientras obtiene ubicación y modelos', async () => {
+  const saved = {
+    models: [{ key: 'ecmwf', data: liveOpenMeteo() }, { key: 'gfs', data: liveOpenMeteo() }],
+    position: { coords: { latitude: -31.42, longitude: -64.18, accuracy: 50 } },
+    location: 'Ciudad guardada', observation: null, loadedAt: Date.now() - 3600000, manual: false,
+  };
+  const caches = memoryCaches({ 'https://example.test/clima-app/__saved-weather': jsonResponse(saved) });
+  const app = loadApp({ online: true, geolocation: gps({ delayMs: 600 }), fetch: network(), caches });
+  await sleep(150); // el GPS todavía no respondió
+  assert.equal(app.text('status'), 'GUARDADO');
+  assert.match(app.text('message'), /último pronóstico guardado mientras se actualiza/);
+  assert.ok(!app.events.includes('saved'), 'la vista previa no publica "saved"');
+  await sleep(900);
+  assert.equal(app.text('status'), '4 MODELOS OK');
+  assert.deepEqual(app.events.filter(state => state !== 'loading'), ['ready']);
+});
+
+test('GPS: acepta una posición reciente (hasta 10 minutos) en el primer intento', async () => {
+  const calls = [];
+  loadApp({ online: true, geolocation: gps({ calls }), fetch: network(), caches: memoryCaches() });
+  await sleep(50);
+  assert.equal(calls[0]?.maximumAge, 600000);
+  assert.equal(calls[0]?.enableHighAccuracy, false);
 });
