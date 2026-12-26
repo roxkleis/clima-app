@@ -9,7 +9,10 @@ Desde la raíz del repositorio, con Node 18 o superior:
 ```
 node --check app.js
 node --test tests/
+python -m unittest discover -s tests -p "test_*.py"
 ```
+
+La prueba de Python solo requiere numpy (scripts/smn_layout.py no importa las dependencias de NetCDF).
 
 `tests/app-logic.test.mjs` usa solo `node:test` (sin dependencias ni package.json). Carga el app.js real en un contexto `vm` con un DOM mínimo simulado y prueba sus funciones con datos sintéticos de Open-Meteo y SMN. Casos cubiertos:
 
@@ -38,6 +41,17 @@ Las pruebas de carga usan temporizadores reales (unos 6 s en total) con red, GPS
 | Binario reemplazado a mitad de consulta | Falla `onlyIf`, se releen metadatos una vez y todos los puntos salen del binario nuevo. |
 | Sin metadatos | 503 `{ error: "SMN data not available yet" }`, igual que antes. |
 | /observation sin datos | 200 con `observation: null` y `reason`; la segunda consulta en la misma celda no vuelve a consultar al SMN. |
+
+`tests/worker-point-layout.test.mjs` simula un R2 que sirve el mismo pronóstico con los dos ordenamientos (por lead y por punto):
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Mismo punto con cada binario | Cuerpo idéntico byte a byte; 67 lecturas con forecast.bin y 1 sola con forecast-point.bin, sin tocar forecast.bin. Los faltantes siguen como null. |
+| Buenos Aires 6 h, Ushuaia 72 h, Jujuy 0 h | Mismo resultado con ambos binarios; una lectura cada uno. |
+| Corrida referenciada ya borrada | Relee metadatos una vez y responde con la corrida nueva. |
+| Segunda consulta | HIT-memory sin lecturas a R2. |
+
+`tests/test_smn_layout.py` verifica la transposición (bloques que no dividen la grilla, un solo bloque, tamaño inconsistente) y que la limpieza conserve las dos corridas más recientes.
 
 Si se agrega una función nueva a app.js, preferir declaraciones `function` (y no `const` con funciones flecha) para que las pruebas puedan accederla desde el contexto `vm`.
 
@@ -113,6 +127,14 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
   - en Córdoba, la primera consulta sin caché tardó 5,4 s;
   - los pedidos alternan entre los centros de datos GRU y EZE, cada uno con su propia caché, así que las primeras consultas de un punto pueden dar MISS más de una vez;
   - `/observation` responde 200 con `observation: null` (antes 500) y se cachea.
+- 25/12/2026 (rama perf/forecast-por-punto):
+  - `node --test tests/`: 27/27;
+  - Python: 6/6;
+  - `node --check` de worker/src y `py_compile` de los scripts;
+  - cruce entre lenguajes: smn_layout.py generó un forecast-point.bin real desde un forecast.bin de 73 leads × 3600 puntos. Leído por el Worker en cuatro puntos, el cuerpo fue idéntico al del binario por lead (67 lecturas → 1);
+  - el Worker publicado (b749ca6) y el nuevo dan el mismo cuerpo con forecast.bin.
+
+  No probado antes de publicar: el workflow con datos reales del SMN, la subida a R2 de ~1 GB extra ni los permisos del token para listar y borrar corridas viejas. Si faltan, la limpieza solo deja un aviso.
 - **No afirmado**: test visual completo en Android después de cada último cambio; cobertura de CI automática; certeza de cada pronóstico.
 
 ## Criterio de salida a producción

@@ -47,12 +47,23 @@ El frontend solicita datos horarios de temperatura, humedad, temperatura aparent
 
 El Worker WRF usa metadatos de grilla y proyección Lambert cónica conforme para localizar el punto de grilla. Lee desde R2 el objeto smn/forecast.bin y metadatos smn/metadata.json, con variables temperatura, humedad, precipitación y viento. Los resultados WRF contienen índices x/y del punto cercano, pero la interfaz aún debería revisar si expone la latitud/longitud reales de cada centro de grilla.
 
-forecast.bin está ordenado por lead (cada lead contiene toda la grilla), así que la serie de un punto requiere una lectura por lead: unas 68–73 lecturas a R2, limitadas por las conexiones simultáneas del Worker. Por eso `/forecast` usa una caché (worker/src/edge-cache.js):
+forecast.bin está ordenado por lead (cada lead contiene toda la grilla), así que la serie de un punto requiere una lectura por lead: unas 68–73 lecturas a R2, limitadas por las conexiones simultáneas del Worker.
+
+Desde la rama perf/forecast-por-punto, el preprocesador también publica una copia **ordenada por punto**, generada con scripts/smn_layout.py:
+
+- **Archivo y orden:** `smn/runs/{runId}/forecast-point.bin`, con orden [punto][lead][variable].
+- **Referencia:** metadata.json la indica en `pointBinary.key`.
+- **Lectura:** el Worker lee la serie completa del punto con **una sola petición**: offset `(punto × leads + primer lead) × 10`.
+- **Consistencia:** la clave es única por corrida y se sube antes que metadata.json, así que los metadatos nunca apuntan a un binario a medio publicar y no hace falta el control de etag. Si la corrida referenciada ya no existe, el Worker relee los metadatos una vez.
+- **Limpieza:** se conservan la corrida vigente y la anterior.
+- **Compatibilidad:** forecast.bin se sigue publicando. Si metadata.json no trae `pointBinary`, el Worker usa el camino anterior, descripto abajo.
+
+Además, `/forecast` usa una caché (worker/src/edge-cache.js):
 
 - **Niveles:** memoria del isolate y, además, Cache API si está disponible en workers.dev.
-- **Clave:** corrida + etag del binario + punto de grilla + primer lead y cantidad; vigencia de 1 h.
+- **Clave:** corrida + versión del binario (clave de forecast-point.bin o etag de forecast.bin) + punto de grilla + primer lead y cantidad; vigencia de 1 h.
 - **Metadatos:** metadata.json y el etag de forecast.bin se memorizan 60 s.
-- **Consistencia:** cada lectura exige `onlyIf: { etagMatches }`; si el binario cambió, se reintenta una vez. No se cachea mientras forecast.bin es más nuevo que metadata.json.
+- **Consistencia (camino anterior, solo forecast.bin):** cada lectura exige `onlyIf: { etagMatches }`; si el binario cambió, se reintenta una vez. No se cachea mientras forecast.bin es más nuevo que metadata.json.
 - **Cabecera `X-Clima-Cache`:** MISS, HIT-memory, HIT-edge o BYPASS.
 
 El cron de tormentas consulta `/forecast` para cada suscriptor, lo que mantiene la caché caliente en esos puntos.

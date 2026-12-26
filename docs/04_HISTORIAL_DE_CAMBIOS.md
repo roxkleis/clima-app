@@ -50,6 +50,18 @@
   - la cabecera `X-Clima-Cache` (MISS / HIT-memory / HIT-edge / BYPASS) permite verificar el comportamiento en producción.
 
   Archivos: worker/src/index.js, worker/src/edge-cache.js (nuevo), tests/worker-cache.test.mjs (nuevo) y docs 02, 03, 04, 05 y 06. Pruebas: 6 casos nuevos con R2 y red simulados, y el cuerpo de /forecast es idéntico byte a byte al de la versión anterior con el mismo R2 simulado. Publicado el 25/12 por avance directo de main a b749ca6 (Deploy SMN Worker: success). En producción, `/forecast` con caché responde en 0,1–0,8 s, contra 2,3–5,4 s sin caché, y `/observation` ya no da 500.
+- El 25/12 se agregó un binario SMN WRF ordenado por punto, en la rama `perf/forecast-por-punto`:
+  - scripts/smn_layout.py (nuevo) transpone forecast.bin por bloques con np.memmap;
+  - el preprocesador sube `smn/runs/{runId}/forecast-point.bin` antes que metadata.json (campo `pointBinary`) y conserva solo las dos corridas más recientes;
+  - el Worker lee la serie de un punto con una sola petición a R2 en lugar de una por lead (67–73);
+  - forecast.bin se sigue publicando y el Worker lo usa si metadata no trae `pointBinary`, así que el orden de despliegue no importa.
+
+  Archivos: scripts/preprocess_smn_wrf.py, scripts/smn_layout.py, worker/src/index.js, tests/worker-point-layout.test.mjs y tests/test_smn_layout.py (nuevos), docs 02, 03, 04, 05 y 06. Pruebas:
+  - Node 27/27 y Python 6/6;
+  - cruce real Python → Worker con cuerpo idéntico y 67 → 1 lecturas;
+  - cuerpo idéntico al del Worker publicado sobre forecast.bin.
+
+  Al fusionar se despliega el Worker; el preprocesador cambia desde la siguiente corrida del SMN.
 
 ## Decisiones relevantes
 
