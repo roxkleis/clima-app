@@ -2,6 +2,7 @@
 import { pushEndpoint, sendPush } from "./push.js";
 import { handleGeminiRequest } from "./gemini-http.js";
 import { readAlertsAtLocation } from "./smn-alerts.js";
+import { cacheGet, cachePut } from "./edge-cache.js";
 
 const HEADER_BYTES_PER_VALUE = 2;
 const VARIABLES = ["temperature", "humidity", "precipitation", "windSpeed", "windDirection"];
@@ -60,21 +61,31 @@ function decodeInt16(buffer, byteOffset) {
   return new DataView(buffer).getInt16(byteOffset, true);
 }
 
-async function readPoint(env, metadata, leadIndex, gridIndex) {
+// forecast.bin cambió entre la lectura de metadatos y la del punto (nueva corrida publicada).
+class BinaryChangedError extends Error {}
+
+async function readPoint(env, dataset, leadIndex, gridIndex) {
+  const { metadata } = dataset;
   const gridSize = Number(metadata.gridSize);
   const variableCount = VARIABLES.length;
   const recordSize = gridSize * BYTES_PER_POINT;
   const offset = leadIndex * recordSize + gridIndex * BYTES_PER_POINT;
 
+  // onlyIf garantiza que el punto se lee del mismo binario que describen los metadatos.
+  // Si no coincide, R2 devuelve el objeto sin cuerpo.
   const object = await env.SMN_DATA.get("smn/forecast.bin", {
     range: {
       offset,
       length: BYTES_PER_POINT,
     },
+    onlyIf: { etagMatches: dataset.binEtag },
   });
 
   if (!object) {
     throw new Error("forecast.bin not found");
+  }
+  if (typeof object.arrayBuffer !== "function") {
+    throw new BinaryChangedError("forecast.bin cambió durante la consulta");
   }
 
   const buffer = await object.arrayBuffer();
@@ -98,10 +109,148 @@ async function readPoint(env, metadata, leadIndex, gridIndex) {
   };
 }
 
-async function getMetadata(env) {
-  const object = await env.SMN_DATA.get("smn/metadata.json");
-  if (!object) return null;
-  return await object.json();
+// Metadatos del WRF y versión (etag) de forecast.bin, memorizados por bucket durante
+// DATASET_MEMO_MS para no leerlos de R2 en cada consulta.
+const DATASET_MEMO_MS = 60000;
+const datasetMemo = new WeakMap();
+
+async function getDataset(env, refresh = false) {
+  const memo = datasetMemo.get(env.SMN_DATA);
+  if (!refresh && memo && Date.now() - memo.fetchedAt < DATASET_MEMO_MS) return memo;
+  const [metaObject, binHead] = await Promise.all([
+    env.SMN_DATA.get("smn/metadata.json"),
+    env.SMN_DATA.head("smn/forecast.bin"),
+  ]);
+  if (!metaObject || !binHead) {
+    datasetMemo.delete(env.SMN_DATA);
+    return null;
+  }
+  const dataset = {
+    metadata: await metaObject.json(),
+    binEtag: binHead.etag,
+    // El preprocesador sube forecast.bin antes que metadata.json. Si el binario es más nuevo
+    // que los metadatos, la publicación está en curso: se responde, pero no se cachea.
+    consistent: binHead.uploaded.getTime() <= metaObject.uploaded.getTime(),
+    fetchedAt: Date.now(),
+  };
+  datasetMemo.set(env.SMN_DATA, dataset);
+  return dataset;
+}
+
+// Respuestas de /forecast cacheadas por corrida, versión del binario, punto de grilla y horas.
+const FORECAST_CACHE_TTL_SECONDS = 3600;
+
+async function smnForecast(env, lat, lon, requestedHours, retry = true) {
+  const hours = Math.max(0, Math.min(72, Math.floor(requestedHours)));
+  const dataset = await getDataset(env, !retry);
+  if (!dataset) return { status: 503, body: { error: "SMN data not available yet" } };
+  const { metadata } = dataset;
+
+  const projected = lccProject(lat, lon, metadata.projection);
+  const xIndex = nearestIndex(projected.x, metadata.x0, metadata.dx, metadata.nx);
+  const yIndex = nearestIndex(projected.y, metadata.y0, metadata.dy, metadata.ny);
+  if (xIndex === null || yIndex === null) {
+    return { status: 404, body: { error: "Location outside SMN forecast grid" } };
+  }
+  const gridIndex = yIndex * metadata.nx + xIndex;
+
+  const now = Date.now();
+  const init = Date.parse(metadata.initTime);
+  let targetLead = Math.round((now - init) / 3600000);
+  if (!Number.isFinite(targetLead)) targetLead = 0;
+
+  const available = metadata.leads.map(Number);
+  const selectedLeads = available
+    .filter((lead) => lead >= targetLead)
+    .slice(0, hours + 1);
+
+  // If the current run is still catching up, return the closest available lead(s).
+  if (selectedLeads.length === 0 && available.length) {
+    selectedLeads.push(available[available.length - 1]);
+  }
+
+  const cacheKey = "https://clima-consenso-smn.cache/forecast/v1/" + [
+    metadata.runId, encodeURIComponent(dataset.binEtag), gridIndex,
+    `${selectedLeads[0]}-${selectedLeads.length}`,
+  ].join("/");
+  const cached = dataset.consistent ? await cacheGet(cacheKey) : null;
+
+  let data;
+  let cache;
+  if (cached) {
+    data = cached.value;
+    cache = "HIT-" + cached.layer;
+  } else {
+    try {
+      data = await Promise.all(
+        selectedLeads.map(async (lead) => {
+          const leadIndex = available.indexOf(lead);
+          const point = await readPoint(env, dataset, leadIndex, gridIndex);
+          return {
+            validTime: new Date(init + lead * 3600000).toISOString(),
+            lead,
+            ...point,
+          };
+        })
+      );
+    } catch (error) {
+      // Nueva corrida publicada a mitad de la consulta: se reintenta una vez con metadatos frescos.
+      if (error instanceof BinaryChangedError && retry) return smnForecast(env, lat, lon, requestedHours, false);
+      throw error;
+    }
+    cache = dataset.consistent ? "MISS" : "BYPASS";
+    if (dataset.consistent) await cachePut(cacheKey, data, FORECAST_CACHE_TTL_SECONDS);
+  }
+
+  return {
+    status: 200,
+    cache,
+    body: {
+      ok: true,
+      model: "SMN-WRF",
+      resolutionKm: metadata.resolutionKm,
+      cycle: metadata.runId,
+      location: { lat, lon, xIndex, yIndex },
+      currentLead: targetLead,
+      data,
+    },
+  };
+}
+
+// Observación SMN cacheada por celda de ~5 km: 10 min si hay dato, 5 min si no lo hay, para no
+// consultar en cadena TIEPRE y W2B en cada apertura. Distancia y antigüedad se recalculan por pedido.
+const OBSERVATION_CELL_DEG = 0.05;
+const OBSERVATION_TTL_SECONDS = 600;
+const OBSERVATION_EMPTY_TTL_SECONDS = 300;
+
+async function cachedObservation(lat, lon) {
+  const cell = `${Math.round(lat / OBSERVATION_CELL_DEG)}:${Math.round(lon / OBSERVATION_CELL_DEG)}`;
+  const cacheKey = "https://clima-consenso-smn.cache/observation/v1/" + cell;
+  const cached = await cacheGet(cacheKey);
+  let entry = cached?.value;
+  const cache = cached ? "HIT-" + cached.layer : "MISS";
+  if (!entry) {
+    try {
+      entry = { observation: await getNearestSMNObservation(lat, lon) };
+      await cachePut(cacheKey, entry, OBSERVATION_TTL_SECONDS);
+    } catch (error) {
+      entry = { observation: null, reason: error instanceof Error ? error.message : String(error) };
+      await cachePut(cacheKey, entry, OBSERVATION_EMPTY_TTL_SECONDS);
+    }
+  }
+  const source = entry.observation;
+  if (!source) return { cache, observation: null, reason: entry.reason };
+  const observedAt = Date.parse(source.time);
+  const station = source.station || {};
+  const hasStationPoint = Number.isFinite(station.lat) && Number.isFinite(station.lon);
+  return {
+    cache,
+    observation: {
+      ...source,
+      station: hasStationPoint ? { ...station, distanceKm: haversineKm(lat, lon, station.lat, station.lon) } : station,
+      ageMinutes: Number.isFinite(observedAt) ? Math.max(0, (Date.now() - observedAt) / 60000) : source.ageMinutes,
+    },
+  };
 }
 
 function corsHeaders(request) {
@@ -725,9 +874,11 @@ export default {
             headers: { ...headers, "Content-Type": "application/json" },
           });
         }
-        const observation = await getNearestSMNObservation(lat, lon);
-        return new Response(JSON.stringify({ ok: true, source: "SMN", observation }), {
-          headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
+        // Sin observación reciente responde 200 con observation:null (antes era un error 500):
+        // es un estado esperado, no una falla del servicio.
+        const { cache, observation, reason } = await cachedObservation(lat, lon);
+        return new Response(JSON.stringify({ ok: true, source: "SMN", observation, ...(observation ? {} : { reason }) }), {
+          headers: { ...headers, "Content-Type": "application/json; charset=utf-8", "X-Clima-Cache": cache },
         });
       }
       if (url.pathname === "/gemini/overview" || url.pathname === "/gemini/chat") {
@@ -765,69 +916,15 @@ export default {
         );
       }
 
-      const hours = Math.max(0, Math.min(72, Math.floor(requestedHours)));
-      const metadata = await getMetadata(env);
-
-      if (!metadata) {
-        return new Response(
-          JSON.stringify({ error: "SMN data not available yet" }),
-          { status: 503, headers: { ...headers, "Content-Type": "application/json" } }
-        );
-      }
-
-      const projected = lccProject(lat, lon, metadata.projection);
-      const xIndex = nearestIndex(projected.x, metadata.x0, metadata.dx, metadata.nx);
-      const yIndex = nearestIndex(projected.y, metadata.y0, metadata.dy, metadata.ny);
-      if (xIndex === null || yIndex === null) {
-        return Response.json({ error: "Location outside SMN forecast grid" }, { status: 404, headers });
-      }
-      const gridIndex = yIndex * metadata.nx + xIndex;
-
-      const now = Date.now();
-      const init = Date.parse(metadata.initTime);
-      let targetLead = Math.round((now - init) / 3600000);
-      if (!Number.isFinite(targetLead)) targetLead = 0;
-
-      const available = metadata.leads.map(Number);
-      const selectedLeads = available
-        .filter((lead) => lead >= targetLead)
-        .slice(0, hours + 1);
-
-      // If the current run is still catching up, return the closest available lead(s).
-      if (selectedLeads.length === 0 && available.length) {
-        selectedLeads.push(available[available.length - 1]);
-      }
-
-      const results = await Promise.all(
-        selectedLeads.map(async (lead) => {
-          const leadIndex = available.indexOf(lead);
-          const point = await readPoint(env, metadata, leadIndex, gridIndex);
-          return {
-            validTime: new Date(init + lead * 3600000).toISOString(),
-            lead,
-            ...point,
-          };
-        })
-      );
-
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          model: "SMN-WRF",
-          resolutionKm: metadata.resolutionKm,
-          cycle: metadata.runId,
-          location: { lat, lon, xIndex, yIndex },
-          currentLead: targetLead,
-          data: results,
-        }),
-        {
-          status: 200,
-          headers: {
-            ...headers,
-            "Content-Type": "application/json; charset=utf-8",
-          },
-        }
-      );
+      const forecast = await smnForecast(env, lat, lon, requestedHours);
+      return new Response(JSON.stringify(forecast.body), {
+        status: forecast.status,
+        headers: {
+          ...headers,
+          "Content-Type": "application/json; charset=utf-8",
+          ...(forecast.cache ? { "X-Clima-Cache": forecast.cache } : {}),
+        },
+      });
     } catch (error) {
       return new Response(
         JSON.stringify({
