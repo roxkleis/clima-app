@@ -9,15 +9,23 @@ The R2 credentials are read only from GitHub Actions secrets/environment.
 Output objects:
   smn/latest.json
   smn/forecast.bin
+  smn/runs/{runId}/forecast-point.bin
   smn/metadata.json
 
-Binary layout:
+forecast.bin layout (lead-major, kept for compatibility):
   [lead 0, gridpoint 0..N-1, variables...]
   [lead 1, gridpoint 0..N-1, variables...]
   ...
+forecast-point.bin layout (point-major):
+  [gridpoint 0, lead 0..L-1, variables...]
+  [gridpoint 1, lead 0..L-1, variables...]
+  ...
 Each variable is int16 with its own scale. Missing = -32768.
 
-This layout lets the Worker read one tiny contiguous range for a point/hour.
+The point-major binary lets the Worker read a whole point series with a
+single contiguous range. Its key is unique per run and metadata.json is
+uploaded after it, so metadata never points to a half-published binary.
+Only the current and previous runs are kept under smn/runs/.
 """
 
 from __future__ import annotations
@@ -38,6 +46,12 @@ from botocore import UNSIGNED
 from botocore.client import Config as BotoConfig
 from botocore.exceptions import ClientError
 from pyproj import CRS
+
+from smn_layout import (
+    point_binary_key,
+    run_prefixes_to_delete,
+    write_point_major,
+)
 
 
 SMN_BUCKET = "smn-ar-wrf"
@@ -920,6 +934,46 @@ def put_file(
         )
 
 
+def cleanup_old_runs(r2):
+    """
+    Delete point-major binaries of old runs, keeping the current and the
+    previous one (requests that read the previous metadata may still use it).
+
+    Failures are logged and ignored: leftovers only cost storage.
+    """
+
+    try:
+
+        paginator = r2.get_paginator("list_objects_v2")
+
+        keys = [
+            obj["Key"]
+            for page in paginator.paginate(
+                Bucket=R2_BUCKET,
+                Prefix=f"{R2_PREFIX}/runs/",
+            )
+            for obj in page.get("Contents", [])
+        ]
+
+        stale = run_prefixes_to_delete(
+            keys,
+            R2_PREFIX,
+        )
+
+        for key in stale:
+
+            r2.delete_object(
+                Bucket=R2_BUCKET,
+                Key=key,
+            )
+
+            print(f"Deleted old run object {key}")
+
+    except Exception as exc:  # noqa: BLE001 - cleanup must never fail the publish
+
+        print(f"WARNING: could not clean old runs: {exc}")
+
+
 def main():
 
     # -------------------------------------------------------------
@@ -992,6 +1046,36 @@ def main():
         )
 
         # ---------------------------------------------------------
+        # Point-major copy: one contiguous range per point.
+        # ---------------------------------------------------------
+
+        point_path = (
+            tmpdir
+            / "forecast-point.bin"
+        )
+
+        point_bytes = write_point_major(
+            bin_path,
+            point_path,
+            lead_count=metadata["leadCount"],
+            grid_size=metadata["gridSize"],
+            variable_count=len(VARIABLES),
+        )
+
+        metadata["pointBinary"] = {
+            "key": point_binary_key(
+                R2_PREFIX,
+                metadata["runId"],
+            ),
+            "layout": (
+                "gridpoint-major, "
+                "lead-major, "
+                "variable-interleaved"
+            ),
+            "bytes": point_bytes,
+        }
+
+        # ---------------------------------------------------------
         # metadata.json
         # ---------------------------------------------------------
 
@@ -1050,6 +1134,17 @@ def main():
         )
 
         # ---------------------------------------------------------
+        # Upload point-major binary first: metadata.json references
+        # it, so it must exist before metadata is replaced.
+        # ---------------------------------------------------------
+
+        put_file(
+            r2,
+            metadata["pointBinary"]["key"],
+            point_path,
+        )
+
+        # ---------------------------------------------------------
         # Upload forecast binary.
         # ---------------------------------------------------------
 
@@ -1080,6 +1175,8 @@ def main():
             latest_path,
             "application/json",
         )
+
+        cleanup_old_runs(r2)
 
         # ---------------------------------------------------------
         # Final status.

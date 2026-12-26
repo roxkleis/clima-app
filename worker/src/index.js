@@ -57,17 +57,51 @@ function nearestIndex(value, origin, step, count) {
   return Number.isInteger(idx) && idx >= 0 && idx < count ? idx : null;
 }
 
-function decodeInt16(buffer, byteOffset) {
-  return new DataView(buffer).getInt16(byteOffset, true);
-}
-
 // forecast.bin cambió entre la lectura de metadatos y la del punto (nueva corrida publicada).
 class BinaryChangedError extends Error {}
+
+function decodeRecord(buffer, byteOffset, scales) {
+  const view = new DataView(buffer, byteOffset, BYTES_PER_POINT);
+  const value = (i) => {
+    const raw = view.getInt16(i * HEADER_BYTES_PER_VALUE, true);
+    return raw === MISSING ? null : raw / scales[i];
+  };
+  return {
+    temperature: value(0),
+    humidity: value(1),
+    precipitation: value(2),
+    windSpeed: value(3),
+    windDirection: value(4),
+  };
+}
+
+// Orden por punto (smn/runs/{runId}/forecast-point.bin): la serie de un punto es contigua y se
+// lee con una sola petición. La clave es única por corrida y metadata.json se sube después del
+// binario, así que no hace falta comparar etags.
+async function readPointSeries(env, dataset, firstLeadIndex, leadCount, gridIndex) {
+  const { metadata } = dataset;
+  const totalLeads = metadata.leads.length;
+  const object = await env.SMN_DATA.get(metadata.pointBinary.key, {
+    range: {
+      offset: (gridIndex * totalLeads + firstLeadIndex) * BYTES_PER_POINT,
+      length: leadCount * BYTES_PER_POINT,
+    },
+  });
+  // Corrida borrada por la limpieza o metadatos desactualizados: se reintenta con metadatos frescos.
+  if (!object || typeof object.arrayBuffer !== "function") {
+    throw new BinaryChangedError("forecast-point.bin no disponible");
+  }
+  const buffer = await object.arrayBuffer();
+  if (buffer.byteLength < leadCount * BYTES_PER_POINT) {
+    throw new Error("Incomplete forecast record");
+  }
+  const scales = VARIABLES.map((name) => Number(metadata.variables[name].scale));
+  return Array.from({ length: leadCount }, (_, i) => decodeRecord(buffer, i * BYTES_PER_POINT, scales));
+}
 
 async function readPoint(env, dataset, leadIndex, gridIndex) {
   const { metadata } = dataset;
   const gridSize = Number(metadata.gridSize);
-  const variableCount = VARIABLES.length;
   const recordSize = gridSize * BYTES_PER_POINT;
   const offset = leadIndex * recordSize + gridIndex * BYTES_PER_POINT;
 
@@ -93,20 +127,8 @@ async function readPoint(env, dataset, leadIndex, gridIndex) {
     throw new Error("Incomplete forecast record");
   }
 
-  const raw = [];
-  for (let i = 0; i < variableCount; i++) {
-    raw.push(decodeInt16(buffer, i * HEADER_BYTES_PER_VALUE));
-  }
-
   const scales = VARIABLES.map((name) => Number(metadata.variables[name].scale));
-
-  return {
-    temperature: raw[0] === MISSING ? null : raw[0] / scales[0],
-    humidity: raw[1] === MISSING ? null : raw[1] / scales[1],
-    precipitation: raw[2] === MISSING ? null : raw[2] / scales[2],
-    windSpeed: raw[3] === MISSING ? null : raw[3] / scales[3],
-    windDirection: raw[4] === MISSING ? null : raw[4] / scales[4],
-  };
+  return decodeRecord(buffer, 0, scales);
 }
 
 // Metadatos del WRF y versión (etag) de forecast.bin, memorizados por bucket durante
@@ -121,18 +143,31 @@ async function getDataset(env, refresh = false) {
     env.SMN_DATA.get("smn/metadata.json"),
     env.SMN_DATA.head("smn/forecast.bin"),
   ]);
-  if (!metaObject || !binHead) {
+  const metadata = metaObject ? await metaObject.json() : null;
+  const pointKey = metadata?.pointBinary?.key;
+  if (!metadata || (!pointKey && !binHead)) {
     datasetMemo.delete(env.SMN_DATA);
     return null;
   }
-  const dataset = {
-    metadata: await metaObject.json(),
-    binEtag: binHead.etag,
-    // El preprocesador sube forecast.bin antes que metadata.json. Si el binario es más nuevo
-    // que los metadatos, la publicación está en curso: se responde, pero no se cachea.
-    consistent: binHead.uploaded.getTime() <= metaObject.uploaded.getTime(),
-    fetchedAt: Date.now(),
-  };
+  const dataset = pointKey
+    ? {
+        // Binario por punto, inmutable por corrida: siempre consistente con los metadatos.
+        metadata,
+        layout: "point",
+        version: pointKey,
+        consistent: true,
+        fetchedAt: Date.now(),
+      }
+    : {
+        metadata,
+        layout: "lead",
+        binEtag: binHead.etag,
+        version: binHead.etag,
+        // El preprocesador sube forecast.bin antes que metadata.json. Si el binario es más nuevo
+        // que los metadatos, la publicación está en curso: se responde, pero no se cachea.
+        consistent: binHead.uploaded.getTime() <= metaObject.uploaded.getTime(),
+        fetchedAt: Date.now(),
+      };
   datasetMemo.set(env.SMN_DATA, dataset);
   return dataset;
 }
@@ -170,7 +205,7 @@ async function smnForecast(env, lat, lon, requestedHours, retry = true) {
   }
 
   const cacheKey = "https://clima-consenso-smn.cache/forecast/v1/" + [
-    metadata.runId, encodeURIComponent(dataset.binEtag), gridIndex,
+    metadata.runId, encodeURIComponent(dataset.version), gridIndex,
     `${selectedLeads[0]}-${selectedLeads.length}`,
   ].join("/");
   const cached = dataset.consistent ? await cacheGet(cacheKey) : null;
@@ -181,18 +216,23 @@ async function smnForecast(env, lat, lon, requestedHours, retry = true) {
     data = cached.value;
     cache = "HIT-" + cached.layer;
   } else {
+    const leadIndexes = selectedLeads.map((lead) => available.indexOf(lead));
+    const entry = (lead, point) => ({
+      validTime: new Date(init + lead * 3600000).toISOString(),
+      lead,
+      ...point,
+    });
     try {
-      data = await Promise.all(
-        selectedLeads.map(async (lead) => {
-          const leadIndex = available.indexOf(lead);
-          const point = await readPoint(env, dataset, leadIndex, gridIndex);
-          return {
-            validTime: new Date(init + lead * 3600000).toISOString(),
-            lead,
-            ...point,
-          };
-        })
-      );
+      if (dataset.layout === "point") {
+        // Un solo rango desde el primer al último lead pedido.
+        const first = Math.min(...leadIndexes);
+        const series = await readPointSeries(env, dataset, first, Math.max(...leadIndexes) - first + 1, gridIndex);
+        data = selectedLeads.map((lead, i) => entry(lead, series[leadIndexes[i] - first]));
+      } else {
+        data = await Promise.all(
+          selectedLeads.map(async (lead, i) => entry(lead, await readPoint(env, dataset, leadIndexes[i], gridIndex)))
+        );
+      }
     } catch (error) {
       // Nueva corrida publicada a mitad de la consulta: se reintenta una vez con metadatos frescos.
       if (error instanceof BinaryChangedError && retry) return smnForecast(env, lat, lon, requestedHours, false);
