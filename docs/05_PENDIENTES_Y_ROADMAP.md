@@ -30,7 +30,7 @@ Lista priorizada para retomar tareas. Los elementos “por validar” pueden exi
 - [ ] **Velocidad, siguiente etapa (Worker):** `/forecast` hace unas 68 lecturas a R2 por consulta (2–7 s medidos). Avance 25/12 (rama perf/worker-cache): caché por punto de grilla y corrida, y `/observation` cacheado, que responde 200 sin datos. Queda abierto:
   - ~~verificar con `X-Clima-Cache` si la Cache API funciona en workers.dev~~: verificado el 25/12, funciona (HIT-edge), con caché separada por centro de datos (GRU/EZE). Publicado en main b749ca6;
   - **reordenar forecast.bin por punto** (scripts/preprocess_smn_wrf.py + Worker) para que una consulta sin caché sea una sola lectura. Avance 25/12, rama perf/forecast-por-punto: segundo objeto `smn/runs/{runId}/forecast-point.bin` referenciado desde metadata.json, que además resuelve la publicación no atómica. Pendiente:
-    - publicado en main 220d03b el 25/12, con el Worker desplegado sin errores. Verificar la primera corrida real procesada con el script nuevo (la de 00 UTC del 26/12):
+    - publicado en main 220d03b el 25/12, con el Worker desplegado sin errores. La corrida 00 UTC del 26/12 se publicó incompleta (7 horas, ver el incidente en 04); el arreglo está en la rama fix/smn-corrida-incompleta. Verificar con la próxima corrida completa procesada por el script nuevo:
       - workflow SMN WRF con éxito;
       - subida de `smn/runs/2026122600/forecast-point.bin`;
       - ausencia del aviso “could not clean old runs”;

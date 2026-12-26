@@ -64,6 +64,11 @@
   Al fusionar se despliega el Worker; el preprocesador cambia desde la siguiente corrida del SMN.
 
   Publicado el 25/12 por avance directo de main a 220d03b (Deploy SMN Worker: success). La corrida vigente, 2026122518, se procesó con el script anterior, así que el Worker sigue leyendo forecast.bin: primera consulta 2,5–3,2 s, con caché 0,2–0,4 s, HTTP 200. Queda pendiente verificar la primera corrida procesada con el script nuevo (00 UTC del 26/12).
+- **Incidente del 26/12: corrida SMN publicada a medio subir.** El workflow corrió a las 02:23 UTC, mientras el SMN todavía subía la corrida 00 UTC (último archivo a las 02:37 UTC), y publicó 2026122600 con 7 horas (leads 0–6). A las 10:14 UTC vio ese runId ya publicado y no hizo nada. Desde entonces `/forecast` devolvió una sola hora (lead 6, ya pasada) y el consenso funcionó sin el SMN WRF.
+  - La causa existía antes de la rama por punto: `choose_run` publicaba la corrida más nueva sin mirar si estaba completa y no la completaba después.
+  - El arreglo está en la rama `fix/smn-corrida-incompleta`. scripts/smn_runs.py (nuevo, `select_run`) saltea la corrida más nueva mientras tenga menos de 73 horas y no hayan pasado 6 h desde su inicio, y usa la anterior completa. Si una corrida publicada ahora tiene más horas, la vuelve a procesar.
+  - Archivos: scripts/smn_runs.py, scripts/preprocess_smn_wrf.py, tests/test_smn_runs.py (nuevo) y tests/worker-point-layout.test.mjs (la prueba dependía del minuto en que corría).
+  - Pruebas: Python 14/14, con los dos momentos reales del incidente, y Node 27/27.
 
 ## Decisiones relevantes
 

@@ -51,6 +51,13 @@ Las pruebas de carga usan temporizadores reales (unos 6 s en total) con red, GPS
 | Corrida referenciada ya borrada | Relee metadatos una vez y responde con la corrida nueva. |
 | Segunda consulta | HIT-memory sin lecturas a R2. |
 
+`tests/test_smn_runs.py` reproduce el incidente del 26/12:
+
+- a las 02:23 UTC, con la corrida 00 en 7/73 horas, no la publica;
+- a las 10:14 UTC, con 73 horas y publicada con 7, la vuelve a procesar.
+
+También cubre una corrida nueva completa, una ya publicada, el regreso a la anterior completa mientras la nueva sube, la publicación parcial pasado el margen de 6 h y el caso sin publicación previa.
+
 `tests/test_smn_layout.py` verifica la transposición (bloques que no dividen la grilla, un solo bloque, tamaño inconsistente) y que la limpieza conserve las dos corridas más recientes.
 
 Si se agrega una función nueva a app.js, preferir declaraciones `function` (y no `const` con funciones flecha) para que las pruebas puedan accederla desde el contexto `vm`.
@@ -135,6 +142,13 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
   - el Worker publicado (b749ca6) y el nuevo dan el mismo cuerpo con forecast.bin.
 
   No probado antes de publicar: el workflow con datos reales del SMN, la subida a R2 de ~1 GB extra ni los permisos del token para listar y borrar corridas viejas. Si faltan, la limpieza solo deja un aviso.
+- 26/12/2026, verificación de la corrida nueva:
+  - el Worker servía 2026122600 con una sola hora: la corrida se publicó incompleta, a las 02:23 UTC;
+  - no se pudo confirmar desde aquí si se subió forecast-point.bin, porque el log del workflow requiere sesión en GitHub.
+- 26/12/2026 (rama fix/smn-corrida-incompleta):
+  - Python 14/14;
+  - Node 27/27, después de corregir una prueba que fallaba entre el minuto 30 y el 59 de cada hora;
+  - `py_compile` de los scripts.
 - **No afirmado**: test visual completo en Android después de cada último cambio; cobertura de CI automática; certeza de cada pronóstico.
 
 ## Criterio de salida a producción
