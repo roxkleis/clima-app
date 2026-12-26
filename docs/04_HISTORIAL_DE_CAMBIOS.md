@@ -49,7 +49,7 @@
   - `/observation` cachea por celda de ~5 km: 10 min con dato y 5 min sin dato. Sin observación reciente responde 200 con `observation: null` y `reason`, en vez de error 500;
   - la cabecera `X-Clima-Cache` (MISS / HIT-memory / HIT-edge / BYPASS) permite verificar el comportamiento en producción.
 
-  Archivos: worker/src/index.js, worker/src/edge-cache.js (nuevo), tests/worker-cache.test.mjs (nuevo) y docs 02, 03, 04, 05 y 06. Pruebas: 6 casos nuevos con R2 y red simulados, y el cuerpo de /forecast es idéntico byte a byte al de la versión anterior con el mismo R2 simulado. Se despliega automáticamente al fusionar a main.
+  Archivos: worker/src/index.js, worker/src/edge-cache.js (nuevo), tests/worker-cache.test.mjs (nuevo) y docs 02, 03, 04, 05 y 06. Pruebas: 6 casos nuevos con R2 y red simulados, y el cuerpo de /forecast es idéntico byte a byte al de la versión anterior con el mismo R2 simulado. Publicado el 25/12 por avance directo de main a b749ca6 (Deploy SMN Worker: success). En producción, `/forecast` con caché responde en 0,1–0,8 s, contra 2,3–5,4 s sin caché, y `/observation` ya no da 500.
 
 ## Decisiones relevantes
 

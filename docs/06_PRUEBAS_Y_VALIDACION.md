@@ -107,6 +107,12 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
   - comparación con la versión anterior del Worker sobre el mismo R2 simulado: cuerpo de /forecast idéntico (9672 bytes).
 
   No probado antes del despliegue: R2 y Cache API reales. Verificar tras publicar con `X-Clima-Cache` y midiendo tiempos.
+- 25/12/2026, tras publicar b749ca6 (Deploy SMN Worker: success):
+  - la Cache API sí funciona en workers.dev (aparecen respuestas HIT-edge);
+  - `/forecast` en Buenos Aires: sin caché 2,8–3,1 s (antes 2,3–3,3 s); con caché 0,1–0,8 s;
+  - en Córdoba, la primera consulta sin caché tardó 5,4 s;
+  - los pedidos alternan entre los centros de datos GRU y EZE, cada uno con su propia caché, así que las primeras consultas de un punto pueden dar MISS más de una vez;
+  - `/observation` responde 200 con `observation: null` (antes 500) y se cachea.
 - **No afirmado**: test visual completo en Android después de cada último cambio; cobertura de CI automática; certeza de cada pronóstico.
 
 ## Criterio de salida a producción
