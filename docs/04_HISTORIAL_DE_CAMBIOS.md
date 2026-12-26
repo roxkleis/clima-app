@@ -41,7 +41,15 @@
   - el GPS acepta una posición de hasta 10 minutos en el primer intento;
   - el Service Worker sirve desde la caché los activos versionados, y la página principal pide primero a la red pero recurre a la copia si la red tarda más de 3 s.
 
-  Archivos: app.js, sw.js, index.html, tests/app-logic.test.mjs y docs 01, 02, 03, 04, 05 y 06. Pruebas: 17/17 con node:test; los cuatro casos nuevos de carga fallan con la v40 en tres casos, y el de fuentes rápidas se comporta igual en ambas. Medición con red real para Buenos Aires, sin pronóstico guardado: v40 mostraba el pronóstico a los 2,8–3,7 s; v41 lo muestra a los 2,4–2,6 s y lo completa a los ~3,4 s. Con SMN lento (7 s medidos), v41 sigue mostrando a los 2,5 s. No se midieron desde Node la vista inmediata del guardado ni el ahorro del GPS: requieren Android.
+  Archivos: app.js, sw.js, index.html, tests/app-logic.test.mjs y docs 01, 02, 03, 04, 05 y 06. Pruebas: 17/17 con node:test; los cuatro casos nuevos de carga fallan con la v40 en tres casos, y el de fuentes rápidas se comporta igual en ambas. Medición con red real para Buenos Aires, sin pronóstico guardado: v40 mostraba el pronóstico a los 2,8–3,7 s; v41 lo muestra a los 2,4–2,6 s y lo completa a los ~3,4 s. Con SMN lento (7 s medidos), v41 sigue mostrando a los 2,5 s. No se midieron desde Node la vista inmediata del guardado ni el ahorro del GPS: requieren Android. Publicado el 25/12 por avance directo de main a fc5765e; Pages verificado con v41 y caché v36.
+- El 25/12 se agregó caché al Worker, en la rama `perf/worker-cache`:
+  - `/forecast` cachea los datos por corrida, etag de forecast.bin, punto de grilla y horas, con 1 h de vigencia y dos niveles: memoria del isolate y Cache API (worker/src/edge-cache.js). Los metadatos y el etag se memorizan 60 s;
+  - cada lectura de punto usa `onlyIf: { etagMatches }`. Si se publica una corrida nueva a mitad de la consulta, se reintenta una vez con metadatos frescos;
+  - mientras forecast.bin es más nuevo que metadata.json (subida en curso), no se cachea;
+  - `/observation` cachea por celda de ~5 km: 10 min con dato y 5 min sin dato. Sin observación reciente responde 200 con `observation: null` y `reason`, en vez de error 500;
+  - la cabecera `X-Clima-Cache` (MISS / HIT-memory / HIT-edge / BYPASS) permite verificar el comportamiento en producción.
+
+  Archivos: worker/src/index.js, worker/src/edge-cache.js (nuevo), tests/worker-cache.test.mjs (nuevo) y docs 02, 03, 04, 05 y 06. Pruebas: 6 casos nuevos con R2 y red simulados, y el cuerpo de /forecast es idéntico byte a byte al de la versión anterior con el mismo R2 simulado. Se despliega automáticamente al fusionar a main.
 
 ## Decisiones relevantes
 

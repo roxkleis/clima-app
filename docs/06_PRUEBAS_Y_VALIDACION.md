@@ -29,6 +29,16 @@ node --test tests/
 
 Las pruebas de carga usan temporizadores reales (unos 6 s en total) con red, GPS y caché simulados.
 
+`tests/worker-cache.test.mjs` importa worker/src/index.js real con un bucket R2 simulado, una Cache API que no guarda nada (el peor caso posible en workers.dev) y la red externa caída:
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Dos consultas al mismo punto de grilla | MISS y luego HIT-memory, sin lecturas nuevas a forecast.bin; `location` corresponde a cada pedido. |
+| forecast.bin más nuevo que metadata.json | BYPASS en ambas consultas: no se cachea una posible mezcla de corridas. |
+| Binario reemplazado a mitad de consulta | Falla `onlyIf`, se releen metadatos una vez y todos los puntos salen del binario nuevo. |
+| Sin metadatos | 503 `{ error: "SMN data not available yet" }`, igual que antes. |
+| /observation sin datos | 200 con `observation: null` y `reason`; la segunda consulta en la misma celda no vuelve a consultar al SMN. |
+
 Si se agrega una función nueva a app.js, preferir declaraciones `function` (y no `const` con funciones flecha) para que las pruebas puedan accederla desde el contexto `vm`.
 
 ## Datos y lógica de lluvia
@@ -91,6 +101,12 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
   - medición con red real (Buenos Aires, sin guardado): primer pronóstico a los 2,4–2,6 s contra 2,8–3,7 s de la v40.
 
   No probado: el Service Worker en un navegador real ni la apertura en Android.
+- 25/12/2026 (rama perf/worker-cache):
+  - tests/worker-cache.test.mjs: 6/6;
+  - `node --check` de worker/src;
+  - comparación con la versión anterior del Worker sobre el mismo R2 simulado: cuerpo de /forecast idéntico (9672 bytes).
+
+  No probado antes del despliegue: R2 y Cache API reales. Verificar tras publicar con `X-Clima-Cache` y midiendo tiempos.
 - **No afirmado**: test visual completo en Android después de cada último cambio; cobertura de CI automática; certeza de cada pronóstico.
 
 ## Criterio de salida a producción

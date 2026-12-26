@@ -50,6 +50,7 @@ Estado observado el 2026-12-25 por la API pública de GitHub: 33 ejecuciones reg
 - El README histórico menciona migraciones de D1, incluida 0003_gemini_quota_cache.sql y 0004_smn_cap_index.sql, y una ALTER para night_minimum. Confirmar esquema real y migraciones aplicadas; no repetir ciegamente.
 - No registrar suscripciones Web Push, endpoints privados, claves VAPID privadas, token de Gemini ni datos sensibles de usuarios.
 - Confirmar que la fuente de datos WRF sigue actualizándose. El Worker lee smn/forecast.bin y smn/metadata.json desde R2; los genera el workflow `.github/workflows/smn-wrf.yml` (“SMN WRF 4km -> R2”), que ejecuta `scripts/preprocess_smn_wrf.py` con los secretos `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` y `R2_BUCKET`. Está programado a los :17 de cada hora, pero GitHub demora o agrupa los cron: el 2026-12-25 se observaron ejecuciones a las 09:08, 16:39 y 21:58 UTC. GitHub además desactiva los workflows programados tras 60 días sin actividad en el repositorio.
+- Verificar la caché del Worker con la cabecera `X-Clima-Cache` de `/forecast` y `/observation`: dos consultas seguidas al mismo punto deberían dar MISS y luego HIT-memory o HIT-edge. Si siempre da MISS, el isolate se está reciclando y la Cache API no guarda en workers.dev.
 - Revisar observabilidad del Worker en Cloudflare, respuestas 4xx/5xx y resultados de cron.
 
 ## Checklist de diagnóstico

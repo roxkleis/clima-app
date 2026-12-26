@@ -27,7 +27,10 @@ Lista priorizada para retomar tareas. Los elementos “por validar” pueden exi
 - [ ] **Revisar los cron** del Worker y el estado de sincronización de la grilla SMN en R2. Observado el 25/12: el cron horario de smn-wrf.yml corrió con intervalos de 5–7 h; evaluar si el WRF llega con la frescura esperada.
 - [ ] **Pruebas Push reales** Android después de reiniciar, en modo ahorro de batería y sin app abierta.
 - [ ] **Controlar cache** para que cambios PWA no demoren o requieran reinstalación. Avance 25/12 (caché v36): activos versionados desde caché y página principal desde la red con respaldo a los 3 s; verificar en Android que una publicación nueva se toma en la primera o segunda apertura.
-- [ ] **Velocidad, siguiente etapa (Worker):** `/forecast` hace unas 68 lecturas a R2 por consulta (2–7 s medidos); cachear la respuesta por punto de grilla y corrida, y a futuro reordenar forecast.bin por punto. `/observation` responde 500 cuando no hay datos: devolver “sin observación” y cachearlo. Se despliega automáticamente al fusionar.
+- [ ] **Velocidad, siguiente etapa (Worker):** `/forecast` hace unas 68 lecturas a R2 por consulta (2–7 s medidos). Avance 25/12 (rama perf/worker-cache): caché por punto de grilla y corrida, y `/observation` cacheado, que responde 200 sin datos. Queda abierto:
+  - verificar con `X-Clima-Cache` si la Cache API funciona en workers.dev o si solo responde la memoria;
+  - **reordenar forecast.bin por punto** (scripts/preprocess_smn_wrf.py + Worker) para que una consulta sin caché sea una sola lectura. Requiere transponer ~1 GB por corrida (np.memmap) y una transición compatible, por ejemplo publicar un segundo objeto e indicarlo en metadata;
+  - publicar metadata.json de forma atómica respecto del binario, porque hoy se sube después de forecast.bin.
 
 ## Posibles mejoras futuras
 

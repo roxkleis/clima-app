@@ -40,12 +40,22 @@ Revisar el árbol completo antes de asegurar que este listado cubre todos los ar
 - GFS: endpoint https://api.open-meteo.com/v1/gfs
 - ICON: endpoint https://api.open-meteo.com/v1/dwd-icon
 - SMN WRF: endpoint del Worker en /forecast, consultado con lat, lon y hours=72.
-- Observación SMN: /observation del mismo Worker. Si hay observación reciente, puede aportar temperatura, humedad y viento.
+- Observación SMN: /observation del mismo Worker. Si hay observación reciente, puede aportar temperatura, humedad y viento. Se cachea por celda de ~5 km durante 10 min (5 min si no hay dato); sin observación reciente responde 200 con `observation: null` y `reason`.
 - Alertas oficiales: /alerts/smn?lat=...&lon=... del Worker, basadas en el índice de avisos CAP.
 
 El frontend solicita datos horarios de temperatura, humedad, temperatura aparente, precipitación, código de tiempo y viento; GFS/ICON incluyen probabilidad horaria. También solicita datos diarios de extremos y acumulación de lluvia.
 
 El Worker WRF usa metadatos de grilla y proyección Lambert cónica conforme para localizar el punto de grilla. Lee desde R2 el objeto smn/forecast.bin y metadatos smn/metadata.json, con variables temperatura, humedad, precipitación y viento. Los resultados WRF contienen índices x/y del punto cercano, pero la interfaz aún debería revisar si expone la latitud/longitud reales de cada centro de grilla.
+
+forecast.bin está ordenado por lead (cada lead contiene toda la grilla), así que la serie de un punto requiere una lectura por lead: unas 68–73 lecturas a R2, limitadas por las conexiones simultáneas del Worker. Por eso `/forecast` usa una caché (worker/src/edge-cache.js):
+
+- **Niveles:** memoria del isolate y, además, Cache API si está disponible en workers.dev.
+- **Clave:** corrida + etag del binario + punto de grilla + primer lead y cantidad; vigencia de 1 h.
+- **Metadatos:** metadata.json y el etag de forecast.bin se memorizan 60 s.
+- **Consistencia:** cada lectura exige `onlyIf: { etagMatches }`; si el binario cambió, se reintenta una vez. No se cachea mientras forecast.bin es más nuevo que metadata.json.
+- **Cabecera `X-Clima-Cache`:** MISS, HIT-memory, HIT-edge o BYPASS.
+
+El cron de tormentas consulta `/forecast` para cada suscriptor, lo que mantiene la caché caliente en esos puntos.
 
 ## Algoritmos relevantes en app.js
 
