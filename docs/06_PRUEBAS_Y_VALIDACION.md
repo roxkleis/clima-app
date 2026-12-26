@@ -144,7 +144,10 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
   No probado antes de publicar: el workflow con datos reales del SMN, la subida a R2 de ~1 GB extra ni los permisos del token para listar y borrar corridas viejas. Si faltan, la limpieza solo deja un aviso.
 - 26/12/2026, verificación de la corrida nueva:
   - el Worker servía 2026122600 con una sola hora: la corrida se publicó incompleta, a las 02:23 UTC;
-  - no se pudo confirmar desde aquí si se subió forecast-point.bin, porque el log del workflow requiere sesión en GitHub.
+  - log de la ejecución de las 02:23 UTC (leído con GitHub CLI, ya autenticado): “Selected latest run: 2026122600 UTC with 2 hourly files”. El SMN había subido solo los leads 0 y 6, fuera de orden;
+  - ejecución programada de las 16:29 UTC (script nuevo): corrida 2026122612 con 73 leads y 868,7 MiB, procesada en 81 s, sin “WARNING”. No borró nada porque solo había dos corridas en smn/runs/;
+  - `/forecast` con MISS en cuatro puntos nunca consultados: 0,57–1,4 s (antes 2,5–5,4 s). Con caché: 0,15 s. Devuelve 68 horas de la corrida 2026122612. El binario por punto funciona en producción.
+  - pendiente: ver un “Deleted old run object” cuando haya una tercera corrida, para confirmar el permiso de borrado del token de R2.
 - 26/12/2026 (rama fix/smn-corrida-incompleta):
   - Python 14/14;
   - Node 27/27, después de corregir una prueba que fallaba entre el minuto 30 y el 59 de cada hora;
