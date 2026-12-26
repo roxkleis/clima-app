@@ -63,6 +63,8 @@
 
   Al fusionar se despliega el Worker; el preprocesador cambia desde la siguiente corrida del SMN.
 
+  Publicado el 25/12 por avance directo de main a 220d03b (Deploy SMN Worker: success). La corrida vigente, 2026122518, se procesó con el script anterior, así que el Worker sigue leyendo forecast.bin: primera consulta 2,5–3,2 s, con caché 0,2–0,4 s, HTTP 200. Queda pendiente verificar la primera corrida procesada con el script nuevo (00 UTC del 26/12).
+
 ## Decisiones relevantes
 
 1. La UI debe priorizar lectura rápida, pero permitir comparar modelos.
