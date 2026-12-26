@@ -47,6 +47,7 @@ from botocore.client import Config as BotoConfig
 from botocore.exceptions import ClientError
 from pyproj import CRS
 
+from smn_runs import EXPECTED_LEADS, select_run
 from smn_layout import (
     point_binary_key,
     run_prefixes_to_delete,
@@ -214,12 +215,13 @@ def r2_json_get(r2, key: str):
         raise
 
 
-def choose_run(runs, r2):
+def choose_run(runs, r2, now):
     """
-    Prefer newest run.
+    Prefer the newest complete run (see smn_runs.select_run).
 
-    If the newest run is already published to R2,
-    do nothing.
+    A run still being uploaded by SMN is skipped until it is complete
+    (or until PARTIAL_RUN_GRACE has passed), and a published run is
+    processed again if more leads became available.
     """
 
     if not runs:
@@ -228,30 +230,42 @@ def choose_run(runs, r2):
             "No valid SMN WRF hourly run was found in the last days."
         )
 
-    latest_dt, latest_leads = runs[0]
-
-    latest_id = latest_dt.strftime("%Y%m%d%H")
-
     current = r2_json_get(
         r2,
         f"{R2_PREFIX}/latest.json",
     )
 
-    if current and current.get("runId") == latest_id:
+    for init_dt, leads in runs[:2]:
 
         print(
-            f"Latest run {latest_id} is already published "
-            f"({current.get('leadCount', 0)} leads). Nothing to do."
+            f"Available run {init_dt:%Y%m%d%H} UTC: "
+            f"{len(leads)}/{EXPECTED_LEADS} hourly files."
+        )
+
+    selected = select_run(
+        runs,
+        current,
+        now,
+    )
+
+    if selected is None:
+
+        print(
+            f"Published run {current and current.get('runId')} "
+            f"({current and current.get('leadCount', 0)} leads) "
+            f"is up to date. Nothing to do."
         )
 
         return None
 
+    init_dt, leads = selected
+
     print(
-        f"Selected latest run: {latest_id} UTC "
-        f"with {len(latest_leads)} hourly files."
+        f"Selected run: {init_dt:%Y%m%d%H} UTC "
+        f"with {len(leads)} hourly files."
     )
 
-    return latest_dt, latest_leads
+    return selected
 
 
 def download_file(
@@ -998,6 +1012,7 @@ def main():
     selected = choose_run(
         runs,
         r2,
+        now,
     )
 
     if selected is None:

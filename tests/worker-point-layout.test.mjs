@@ -87,9 +87,11 @@ test('/forecast por punto: misma respuesta que el binario por lead, con una sola
   const pointText = await fromPoint.text();
   assert.equal(pointText, leadText, 'cuerpo idéntico byte a byte');
   const body = JSON.parse(pointText);
-  assert.equal(body.data.length, 67, 'leads 6..72');
+  // El lead actual es 6 o 7 según el minuto en que corre la prueba (se redondea la hora).
+  assert.equal(body.data[0].lead, body.currentLead);
+  assert.equal(body.data.length, LEADS - body.currentLead, 'desde el lead actual hasta el 72');
   assert.ok(body.data.some(d => d.precipitation === null), 'conserva los faltantes como null');
-  assert.equal(lead.leadReads, 67, 'una lectura por lead en el binario anterior');
+  assert.equal(lead.leadReads, body.data.length, 'una lectura por lead en el binario anterior');
   assert.equal(point.pointReads, 1, 'una sola lectura en el binario por punto');
   assert.equal(point.leadReads, 0, 'no toca forecast.bin');
   assert.equal(fromPoint.headers.get('X-Clima-Cache'), 'MISS');
