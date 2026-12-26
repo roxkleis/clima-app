@@ -68,6 +68,7 @@
   - La causa existía antes de la rama por punto: `choose_run` publicaba la corrida más nueva sin mirar si estaba completa y no la completaba después.
   - El arreglo está en la rama `fix/smn-corrida-incompleta`. scripts/smn_runs.py (nuevo, `select_run`) saltea la corrida más nueva mientras tenga menos de 73 horas y no hayan pasado 6 h desde su inicio, y usa la anterior completa. Si una corrida publicada ahora tiene más horas, la vuelve a procesar.
   - Archivos: scripts/smn_runs.py, scripts/preprocess_smn_wrf.py, tests/test_smn_runs.py (nuevo) y tests/worker-point-layout.test.mjs (la prueba dependía del minuto en que corría).
+  - Publicado el 26/12 por avance directo de main a 18c3ad1, sin despliegue del Worker. La ejecución manual 51982183357 con ese commit terminó con éxito: “2026122612: 73/73”, “2026122600: 73/73” y “Published run 2026122612 (73 leads) is up to date. Nothing to do.”
   - Pruebas: Python 14/14, con los dos momentos reales del incidente, y Node 27/27.
 
 ## Decisiones relevantes
