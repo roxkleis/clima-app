@@ -22,6 +22,12 @@ node --test tests/
 | Acumulado diario ausente | precip null; con datos, mediana. |
 | Aviso de próxima lluvia (regresión) | Tres modelos con lluvia → “Lluvia probable…”; todo seco → “No hay lluvias…”; uno solo → “Posible lluvia…”. |
 | Observación SMN | Se usa con 30 min de antigüedad; se descarta con 120 min o a más de 50 km. |
+| Carga con SMN lento (3,5 s) | A los 2,9 s ya muestra “3 MODELOS OK” sin publicar “ready”; al llegar SMN, “4 MODELOS OK” y un único “ready”. |
+| Carga con fuentes rápidas | Un solo render final y un único “ready”, sin esperar la gracia. |
+| Pronóstico guardado | Se muestra “GUARDADO” antes de que responda el GPS, sin publicar “saved”; luego se reemplaza por el pronóstico nuevo. |
+| GPS | Primer intento con maximumAge de 10 minutos y baja precisión. |
+
+Las pruebas de carga usan temporizadores reales (unos 6 s en total) con red, GPS y caché simulados.
 
 Si se agrega una función nueva a app.js, preferir declaraciones `function` (y no `const` con funciones flecha) para que las pruebas puedan accederla desde el contexto `vm`.
 
@@ -79,6 +85,12 @@ Verificar que etiquetas y colores no se interpreten como umbrales oficiales.
   - render completo (renderMain, hourlyForecast, dailyForecast, rainOutlook) con datos reales de los cuatro modelos para Buenos Aires, sin excepciones, comparado con la versión anterior.
 
   Falta la validación visual en Android tras publicar.
+- 25/12/2026 (rama perf/carga-rapida, app.js?v=41, caché v36):
+  - `node --test tests/`: 17/17 correctos. Los casos de carga fallan con la v40 en tres de cuatro casos;
+  - `node --check` de app.js y sw.js;
+  - medición con red real (Buenos Aires, sin guardado): primer pronóstico a los 2,4–2,6 s contra 2,8–3,7 s de la v40.
+
+  No probado: el Service Worker en un navegador real ni la apertura en Android.
 - **No afirmado**: test visual completo en Android después de cada último cambio; cobertura de CI automática; certeza de cada pronóstico.
 
 ## Criterio de salida a producción

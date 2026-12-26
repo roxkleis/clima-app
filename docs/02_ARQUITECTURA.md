@@ -58,6 +58,15 @@ El Worker WRF usa metadatos de grilla y proyección Lambert cónica conforme par
 - rainChartScale: escala lineal de barras, mínimo 40 para horas y 50 para días, redondeando hacia arriba en decenas.
 - hourlyForecast/renderHourly y dailyForecast/renderDaily: resumen y visualización de horas y días. La lluvia de cada hora es la mediana de todos los modelos de esa hora; la de cada día, la mediana de los acumulados diarios (null si falta, mostrado “—mm”).
 - fetchNearestSMNObservation: acepta la observación solo si tiene hasta 90 minutos (OBSERVATION_MAX_AGE_MINUTES, mismo umbral que el contexto de Gemini) y la estación está a 50 km o menos. El Worker sigue aceptando hasta 180 minutos; el filtro se aplica en el cliente.
+- loadWeather (v41), en este orden:
+  1. muestra el pronóstico guardado como vista previa (showSavedWeather con preview, sin publicar estado);
+  2. obtiene la posición (getBestPosition acepta posiciones de hasta 10 minutos: POSITION_MAX_AGE);
+  3. lanza en paralelo Open-Meteo ×3, SMN WRF, la observación y la geocodificación;
+  4. con Open-Meteo resuelto, espera a las fuentes lentas hasta SLOW_SOURCE_GRACE_MS (2,5 s desde el inicio de las consultas) y muestra lo disponible;
+  5. al completarse las fuentes lentas, vuelve a renderizar.
+
+  “ready” se publica una sola vez, al final, porque gemini-ui.js genera un parte por cada “ready”. Sin Open-Meteo, espera a SMN.
+- sw.js (caché v36): los activos precacheados se sirven desde la caché, porque son inmutables dentro de cada versión CACHE. La navegación a la app pide primero a la red y, si tarda más de NAVIGATION_TIMEOUT_MS (3 s), responde con la copia, mientras la red sigue actualizando la caché.
 
 ## Infraestructura Cloudflare
 

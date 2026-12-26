@@ -34,7 +34,14 @@
   - los datos ausentes ya no se muestran como 0 mm ni como despejado;
   - la observación SMN como tiempo actual se limita a 90 minutos (antes 180).
 
-  Archivos: app.js, index.html, sw.js, tests/app-logic.test.mjs y docs 01, 02, 03, 04, 05 y 06. Pruebas: 13 casos con node:test, de los cuales 10 fallaban con el código anterior; node --check; render completo con datos reales de los cuatro modelos para Buenos Aires, comparado con la versión anterior. Ejemplo real: para el 25/12 la versión anterior mostraba “Tormenta” solo porque GFS la pronosticaba; ECMWF e ICON daban chaparrones, que es lo que muestra la versión nueva. Pendiente: prueba visual en Android tras la publicación.
+  Archivos: app.js, index.html, sw.js, tests/app-logic.test.mjs y docs 01, 02, 03, 04, 05 y 06. Pruebas: 13 casos con node:test, de los cuales 10 fallaban con el código anterior; node --check; render completo con datos reales de los cuatro modelos para Buenos Aires, comparado con la versión anterior. Ejemplo real: para el 25/12 la versión anterior mostraba “Tormenta” solo porque GFS la pronosticaba; ECMWF e ICON daban chaparrones, que es lo que muestra la versión nueva. Pendiente: prueba visual en Android tras la publicación. Publicado el 25/12 por avance directo de main a e73837c (sin PR, a pedido del usuario); Pages verificado con app.js?v=40 y caché v35; no corrió el despliegue del Worker.
+- El 25/12 se aceleró la carga del frontend (app.js v41, caché v36), en la rama `perf/carga-rapida`:
+  - al abrir, se muestra enseguida el último pronóstico guardado, rotulado “Guardado el …”, mientras se obtienen la ubicación y los modelos;
+  - la carga es escalonada: se muestra el pronóstico cuando responde Open-Meteo y vence una espera de gracia de 2,5 s desde el inicio de las consultas, y se completa al llegar SMN WRF, la observación y el nombre de la ubicación. El estado “ready”, que dispara el parte de Gemini, se publica una sola vez, con todas las fuentes;
+  - el GPS acepta una posición de hasta 10 minutos en el primer intento;
+  - el Service Worker sirve desde la caché los activos versionados, y la página principal pide primero a la red pero recurre a la copia si la red tarda más de 3 s.
+
+  Archivos: app.js, sw.js, index.html, tests/app-logic.test.mjs y docs 01, 02, 03, 04, 05 y 06. Pruebas: 17/17 con node:test; los cuatro casos nuevos de carga fallan con la v40 en tres casos, y el de fuentes rápidas se comporta igual en ambas. Medición con red real para Buenos Aires, sin pronóstico guardado: v40 mostraba el pronóstico a los 2,8–3,7 s; v41 lo muestra a los 2,4–2,6 s y lo completa a los ~3,4 s. Con SMN lento (7 s medidos), v41 sigue mostrando a los 2,5 s. No se midieron desde Node la vista inmediata del guardado ni el ahorro del GPS: requieren Android.
 
 ## Decisiones relevantes
 

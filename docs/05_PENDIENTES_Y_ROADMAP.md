@@ -26,7 +26,8 @@ Lista priorizada para retomar tareas. Los elementos “por validar” pueden exi
 - [ ] **Auditar seguridad** de CORS, endpoints públicos, protección de secretos, cuotas de Gemini y retención D1.
 - [ ] **Revisar los cron** del Worker y el estado de sincronización de la grilla SMN en R2. Observado el 25/12: el cron horario de smn-wrf.yml corrió con intervalos de 5–7 h; evaluar si el WRF llega con la frescura esperada.
 - [ ] **Pruebas Push reales** Android después de reiniciar, en modo ahorro de batería y sin app abierta.
-- [ ] **Controlar cache** para que cambios PWA no demoren o requieran reinstalación.
+- [ ] **Controlar cache** para que cambios PWA no demoren o requieran reinstalación. Avance 25/12 (caché v36): activos versionados desde caché y página principal desde la red con respaldo a los 3 s; verificar en Android que una publicación nueva se toma en la primera o segunda apertura.
+- [ ] **Velocidad, siguiente etapa (Worker):** `/forecast` hace unas 68 lecturas a R2 por consulta (2–7 s medidos); cachear la respuesta por punto de grilla y corrida, y a futuro reordenar forecast.bin por punto. `/observation` responde 500 cuando no hay datos: devolver “sin observación” y cachearlo. Se despliega automáticamente al fusionar.
 
 ## Posibles mejoras futuras
 

@@ -13,7 +13,7 @@
 - Cuatro fuentes: SMN/WRF Argentina, ECMWF, NOAA GFS y DWD ICON. Estado de modelos conectados; comparación por modelo y agrupación de temperaturas próximas.
 - Previsión horaria (24 h en el código), previsión diaria de siete días, precipitación y métricas del ambiente.
 - Interfaz oscura azulada, iconos meteorológicos, efectos visuales y adaptación a día/noche.
-- PWA autónoma: manifiesto, iconos instalables, Service Worker, caché de activos y recuperación de pronóstico guardado cuando no hay conexión.
+- PWA autónoma: manifiesto, iconos instalables, Service Worker, caché de activos y recuperación de pronóstico guardado cuando no hay conexión. Desde app.js?v=41 el pronóstico guardado (hasta 24 h) también se muestra al abrir, rotulado “Guardado el …”, mientras se actualiza; el pronóstico nuevo aparece en cuanto responde Open-Meteo y se completa con SMN.
 - Alertas SMN para ubicación consultada (bloque diferenciado), consulta a Gemini para parte meteorológico, chat “Preguntale al clima” y apoyo para organizar el día.
 - Preferencias de Web Push: alertas oficiales SMN, tormentas importantes, resumen matutino, resumen nocturno y máximo térmico, según funcionalidad del Worker.
 
